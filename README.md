@@ -2,13 +2,13 @@
 
 A mod for **The King of Fighters XIII Climax (Taito Type X2 arcade version)**: a launcher, display and controller improvements, and two-player netplay with experimental rollback (GGPO).
 
-**Version 1.0, test build.** Netplay has been tested with two copies of the game on one PC and, in older builds, on a home network. It has **not** been tested over the internet yet. Expect problems.
+**Version 1.0.2, test build.** Netplay has been tested with two copies of the game on one PC and, in older builds, on a home network. It has **not** been tested over the internet yet. Expect problems.
 
 **This repository contains no game files.** You need your own copy of the game. The mod only works with this exact `game.exe`: size 4,261,376 bytes, MD5 `80dc4d01999df5855701f2b10c6d3960`.
 
 ## Download
 
-Get `spicekof2x_v1.0.zip` from the Releases page (or the `release` folder). It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
+Get `spicekof2x_v1.0.2.zip` from the Releases page (or the `release` folder). It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
 
 ## Install
 
@@ -41,7 +41,7 @@ Only someone with the code can join. The code keeps strangers out; it is not enc
 - Internet play is untested.
 - Input history is cleared at the start of each round, so buttons held before "FIGHT" only count from the first frame.
 - Leave the in-game FPS counter off during netplay.
-
+- "Report a problem" saves a report file in the game folder for you to attach to a GitHub issue. Nothing is uploaded by the launcher. The log file contains the network addresses of the PCs you played with and the path of your game folder.
 
 ## Source
 
