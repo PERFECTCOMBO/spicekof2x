@@ -41,7 +41,7 @@ Only someone with the code can join. The code keeps strangers out; it is not enc
 - Internet play is untested.
 - Input history is cleared at the start of each round, so buttons held before "FIGHT" only count from the first frame.
 - Leave the in-game FPS counter off during netplay.
-- "Report a problem" uploads your log to the mod author's Discord channel, only when you press Send and confirm. The log contains the network addresses of the PCs you played with and the path of your game folder.
+
 
 ## Source
 
