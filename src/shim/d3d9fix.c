@@ -3090,7 +3090,7 @@ BOOL WINAPI _DllMainCRTStartup(HMODULE h, DWORD reason, void *r) {
         init_paths();
         { HANDLE h = CreateFileA(logpath, 0x40000000, 3, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0); if (h != (HANDLE)-1) CloseHandle(h); }
         SetProcessDPIAware();
-        lgraw("---- spicekof2x v1.0 (build rb102, KOF XIII Climax) ----");
+        lgraw("---- spicekof2x v1.0.2 (build rb102, KOF XIII Climax) ----");
         trace_hooks();
         hook_d3dx_iat();
         if (cfgProbe) probe_hooks();
