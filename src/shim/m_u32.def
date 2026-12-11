@@ -1,0 +1,23 @@
+LIBRARY user32.dll
+EXPORTS
+wsprintfA
+RegisterClassA@4
+CreateWindowExA@48
+DefWindowProcA@16
+GetMessageA@16
+TranslateMessage@4
+DispatchMessageA@4
+IsDialogMessageA@8
+PostQuitMessage@4
+SendMessageA@16
+SetWindowTextA@8
+GetDlgItem@8
+SetTimer@16
+LoadCursorA@8
+MessageBoxA@16
+AdjustWindowRect@12
+GetSystemMetrics@4
+EnableWindow@8
+EnumDisplayMonitors@16
+GetMonitorInfoA@8
+DestroyWindow@4

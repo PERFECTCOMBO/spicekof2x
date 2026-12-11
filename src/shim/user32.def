@@ -1,0 +1,20 @@
+LIBRARY user32.dll
+EXPORTS
+wsprintfA
+GetWindowLongA@8
+SetWindowLongA@12
+SetWindowPos@28
+AdjustWindowRectEx@16
+GetSystemMetrics@4
+ShowWindow@8
+IsWindow@4
+SendInput@12
+GetForegroundWindow@0
+GetDC@4
+ReleaseDC@8
+FillRect@12
+SetWindowTextA@8
+EnumDisplayMonitors@16
+GetMonitorInfoA@8
+GetClientRect@8
+SetProcessDPIAware@0

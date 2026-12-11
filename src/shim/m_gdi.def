@@ -1,0 +1,4 @@
+LIBRARY gdi32.dll
+EXPORTS
+GetStockObject@4
+CreateFontA@56

@@ -1,0 +1,20 @@
+LIBRARY gdi32.dll
+EXPORTS
+CreateFontA@56
+AddFontMemResourceEx@16
+SelectObject@8
+DeleteObject@4
+CreateCompatibleDC@4
+DeleteDC@4
+CreateCompatibleBitmap@12
+BitBlt@36
+CreateSolidBrush@4
+SetBkMode@8
+SetTextColor@8
+TextOutA@20
+GetTextExtentPoint32A@16
+GetDeviceCaps@8
+Polygon@12
+GetStockObject@4
+SetDCBrushColor@8
+SetDCPenColor@8

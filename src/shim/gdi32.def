@@ -1,0 +1,8 @@
+LIBRARY gdi32.dll
+EXPORTS
+GetStockObject@4
+SelectObject@8
+SetBkColor@8
+TextOutA@20
+SetTextColor@8
+GetTextExtentPoint32A@16

@@ -1,0 +1,7 @@
+LIBRARY advapi32.dll
+EXPORTS
+CryptAcquireContextA@20
+CryptImportKey@24
+CryptExportKey@24
+CryptDestroyKey@4
+CryptEncrypt@28

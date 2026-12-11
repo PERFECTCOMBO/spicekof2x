@@ -1,0 +1,7 @@
+LIBRARY winmm.dll
+EXPORTS
+joyGetPosEx@8
+joyGetNumDevs@0
+joyGetDevCapsA@12
+timeBeginPeriod@4
+timeGetTime@0

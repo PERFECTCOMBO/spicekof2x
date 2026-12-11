@@ -1,0 +1,13 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetModuleHandleA@4
+GetModuleFileNameA@12
+GetPrivateProfileIntA@16
+GetPrivateProfileStringA@24
+WritePrivateProfileStringA@16
+GetTickCount@0
+ExitProcess@4
+CreateProcessA@40
+CloseHandle@4
+CopyFileA@12
+GetFileAttributesA@4
