@@ -156,9 +156,10 @@ static int page_game(int x, int y, int w) {
     return y + ROWH;
 }
 
-/* ---------------- problem report: one message + the log to the project's Discord channel ----------------
+#include "upd.h"
+/* ---------------- problem report: saved as a file for a GitHub issue (or sent to a webhook set in the ini) ----------------
  * Sent only when the person presses Send and confirms. [Report] Webhook= in the ini overrides the address. */
-static const char reportUrlDefault[] = "https://discord.com/api/webhooks/1580413854905532526/96sAXUSHFwD5syP_Xws5uMqnYpZZdH3hIwhn5Ej_g9ErfpUshw8HxDFNOsGLZjGqn5ke";
+static const char reportUrlDefault[] = "";   /* no address is built in. [Report] Webhook= in the ini sends reports straight to a Discord webhook instead */
 static char reportText[160]; static int reportLogs = 1; static DWORD reportSentAt;
 static int jesc(char *o, const char *s) { int n = 0; for (; *s; s++) { unsigned char c = (unsigned char)*s; if (c == '"' || c == '\\') { o[n++] = '\\'; o[n++] = (char)c; } else if (c < 32 || c > 126) o[n++] = ' '; else o[n++] = (char)c; } o[n] = 0; return n; }
 static int mcat(char *o, int n, const char *s) { while (*s) o[n++] = *s++; return n; }
@@ -182,6 +183,18 @@ static void send_report(void) {
     char url[300], msg[900], esc[400]; WORD whost[80], wpath[260]; int room = 1400000;
     if (blank(reportText)) { MessageBoxA(hwnd, "Type a short description of the problem first.", "Report a problem", 0x30); return; }
     if (reportSentAt && GetTickCount() - reportSentAt < 30000) { set_status("A report was just sent. Wait a moment before sending another."); return; }
+    GetPrivateProfileStringA("Report", "Webhook", reportUrlDefault, url, sizeof url, ini);
+    if (!url[0]) {   /* v1.0.2: nothing is uploaded. Write the report next to the game and open the project's issue page */
+        char pth[360], txt[700]; int k = wsprintfA(txt, "spicekof2x problem report (version " SPK_VER ")\r\n\r\n%s\r\n\r\nmode %s, delay %d, rollback %d\r\n", reportText, netMode == 1 ? "host" : netMode == 2 ? "join" : "offline", netDelay, netRb);
+        wsprintfA(pth, "%sspicekof2x_report.txt", gdir);
+        if (!upd_write(pth, txt, k)) { set_status("Couldn't write the report file to the game folder."); return; }
+        if (MessageBoxA(hwnd, "Your report was saved as spicekof2x_report.txt in the game folder. Nothing was uploaded.\n\n"
+                              "To send it, open a new issue on the project's GitHub page and attach that file. Attaching spicekof2x.log helps too, "
+                              "but it contains the network addresses of the PCs you played with and this PC's folder path, and GitHub issues are public.\n\n"
+                              "Open the GitHub issue page and the game folder now?", "Report a problem", 0x24) == 6) {
+            ShellExecuteA(hwnd, "open", "https://github.com/PERFECTCOMBO/spicekof2x/issues/new", 0, 0, 1); ShellExecuteA(hwnd, "open", gdir, 0, 0, 1); }
+        reportText[0] = 0; set_status("Report saved as spicekof2x_report.txt."); return;
+    }
     wsprintfA(msg, "This sends to the mod's developer on Discord:\n\n  - your description\n  - your online settings (mode, delay, rollback) and player name\n%s\nNothing is sent unless you press Yes.\n\nSend the report?",
               reportLogs ? "  - the game's log files from this folder (spicekof2x.log, the newest rollback trace).\n    They include network addresses of the PCs you played with and this PC's folder path.\n" : "");
     if (MessageBoxA(hwnd, msg, "Report a problem", 0x24) != 6) return;
@@ -213,12 +226,11 @@ static void send_report(void) {
     if (ok) { reportSentAt = GetTickCount(); reportText[0] = 0; set_status("Report sent. Thank you."); }
     else { char t[120]; wsprintfA(t, code ? "The report was not accepted (error %u)." : "Could not reach the report server. Check the internet connection.", code); set_status(t); MessageBoxA(hwnd, t, "Report a problem", 0x30); }
 }
-#include "upd.h"
 static int page_about(int x, int y, int w) {
     static const char *lines[] = {"Built-in decryption: the game starts without cryptserver.", "Window and borderless display, sharp scaling, optional native 1080p.",
         "Controller support for two players, with instant rebinding.", "Online play for two PCs with a host and join code (in development).", "",
         "In-game keys: F1 opens quick settings, F4 is the arcade test menu, F2 is service.", "Looks follow your Windows theme and accent colour."};
-    y = header(x, y, "About", "spicekof2x v1.0 for The King of Fighters XIII Climax (Taito Type X2)");
+    y = header(x, y, "About", "spicekof2x v" SPK_VER " for The King of Fighters XIII Climax (Taito Type X2)");
     int hh = SC(28) + 7 * SC(24); rrect(x, y, w, hh, SC(5), T.card, T.cardB);
     for (int i = 0; i < 7; i++) textclip(x + SC(24), y + SC(16) + i * SC(24), w - SC(48), lines[i], T.text, fBody);
     y += hh; section(x, &y, "Updates"); y = upd_rows(x, y, w);
@@ -226,9 +238,8 @@ static int page_about(int x, int y, int w) {
     { int rx = x + w - SC(16);
       row(x, y, w, I_DOC, "What went wrong?", "One line is enough, e.g. \"desync in round 2 after a fireball\"", SC(380));
       textbox(rx - SC(370), y + (ROWH - SC(34)) / 2, SC(370), SC(34), reportText, sizeof reportText, 4, "Describe the problem", fBody); y += ROWH + SC(4);
-      row(x, y, w, I_FOLDER, "Attach log files", "Helps a lot. Logs include network addresses and this PC's folder path.", SC(110)); toggle(rx, y, ROWH, &reportLogs); y += ROWH + SC(4);
-      row(x, y, w, I_GLOBE, "Send to the developer", "Goes to the mod's Discord channel. You confirm before anything is sent.", SC(150));
-      if (button(rx - SC(140), y + (ROWH - SC(34)) / 2, SC(140), SC(34), "Send report", 1, 0, 0)) send_report();
+      row(x, y, w, I_GLOBE, "Save the report", "Saves a file to attach to a GitHub issue. Nothing is uploaded.", SC(150));
+      if (button(rx - SC(140), y + (ROWH - SC(34)) / 2, SC(140), SC(34), "Save report", 1, 0, 0)) send_report();
       y += ROWH; }
     return y;
 }

@@ -3,7 +3,7 @@
  * update.txt lines:  version=1.1   netplay=1 (both players must update)   notes=...   d3d9=<sha256>   launcher=<sha256>
  * Nothing is installed unless the person presses Update. Downloads are only taken from UPD_HOST over HTTPS and must
  * match the SHA-256 in update.txt. The replaced files are kept as d3d9_backup_before_update.dll and "KOF XIII Launcher_old.exe". */
-#define SPK_VER "1.0"
+#define SPK_VER "1.0.2"
 #define UPD_HOST "github.com"
 #define UPD_PATH "/PERFECTCOMBO/spicekof2x/releases/latest/download/"
 enum { UPD_IDLE, UPD_CHECKING, UPD_NONE, UPD_AVAIL, UPD_LOADING, UPD_DONE, UPD_ERR };
