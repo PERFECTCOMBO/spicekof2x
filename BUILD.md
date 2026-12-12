@@ -87,6 +87,13 @@ gcc tests/check_release.c -o /tmp/check_release -lcrypto && /tmp/check_release o
 
 Use `netplay=1` whenever the new version cannot connect to the previous one. After publishing, GitHub can take a couple of minutes before "latest" points at the new release.
 
+## v1.0.5 notes
+
+- `src/launcher/gen_lang.py` holds the launcher's translations and writes `lang_tab.h`; run it after changing any text (`python3 gen_lang.py -v` also lists text without a translation). `tests/test_lang.c` checks the table.
+- `src/shim/k32log.def` is one more import library for the log folder: `llvm-dlltool -m i386 -d k32log.def -l k32log.lib -k` (the other `.def` files are turned into `.lib` files the same way).
+- `src/ggpo-patch/p2p.cpp`: `RECOMMENDATION_INTERVAL` is 120 instead of 240. `timesync.cpp` also has to be compiled into the library (unchanged source).
+- Test builds have more `[Debug]` switches: `NetPingAdd`, `NetPingStep`, `NetPingStepAt` (pretend ping, for the automatic delay), `NetHitchMs` (this copy hangs every 15 s) and `NetOldTimeSync` (the v1.0.4 way of giving frames back, to compare). `release/check_package.sh` refuses a package that contains any of them.
+
 ## Why the files look the way they do (v1.0.4)
 
 Virus scanners flagged v1.0.3 (18 of 66 on VirusTotal, all generic labels). Three build details were changed and the count fell to 6:
