@@ -2,13 +2,13 @@
 
 A mod for **The King of Fighters XIII Climax (Taito Type X2 arcade version)**: a launcher, display and controller improvements, and two-player netplay with experimental rollback (GGPO).
 
-**Version 1.0.2, test build.** Netplay has been tested with two copies of the game on one PC and, in older builds, on a home network. It has **not** been tested over the internet yet. Expect problems.
+**Version 1.0.3, test build.** Netplay has been tested with two copies of the game on one PC and, in older builds, on a home network. It has **not** been tested over the internet yet. Expect problems.
 
 **This repository contains no game files.** You need your own copy of the game. The mod only works with this exact `game.exe`: size 4,261,376 bytes, MD5 `80dc4d01999df5855701f2b10c6d3960`.
 
 ## Download
 
-Get `spicekof2x_v1.0.2.zip` from the Releases page (or the `release` folder). It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
+Get `spicekof2x_v1.0.3.zip` from the Releases page. It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
 
 ## Install
 
@@ -23,35 +23,44 @@ To remove it, delete `d3d9.dll`, `KOF XIII Launcher.exe`, `spicekof2x.ini` and `
 - Windowed, borderless or fullscreen at any size; native 1080p rendering; smoothing for the HUD and stage in 1080p.
 - Controller mapping for two players with a DualSense preset, plus shortcut buttons: A+B, C+D, B+C, A+C, B+D, A+B+C+D.
 - Volume, language, training start mode, arcade input delay.
-- Netplay with a host/join code. Delay-based by default; rollback is a switch on the Online page and both players must use the same setting and the same build.
+- Netplay with a host/join code. Delay-based by default; rollback is a switch on the Online page and both players must use the same setting and the same version.
+- During an online match a status line at the bottom of the screen shows ping, rollback frames (RF), input delay and whether the two games are in sync (`[Netplay] ShowStats=0` hides it, `StatsPosition=top` moves it under the guard gauges).
+- Both PCs wait for each other when character select and order select open, and compare teams and order before every round; the joiner uses the host's rollback setting.
+- From v1.0.3 the connection between the two games is encrypted and authenticated (AES-256-GCM, keys from the join code), and updates are only installed when signed by the developer. See `SECURITY.md`.
 
 ## Updates
 
-The launcher checks this repository's newest release when it starts (About page; can be turned off). Nothing is installed unless you press Update. Downloads must match the SHA-256 values in the release's `update.txt`, and the replaced files are kept as backups.
+The launcher checks this repository's newest release when it starts (About page; can be turned off). Nothing is installed unless you press Update.
+
+From v1.0.3 on, a release is only accepted when its manifest (`update2.txt`) carries a valid signature (`update2.sig`) made with the developer's private key; the matching public key is built into the launcher. Each downloaded file must then match the size and SHA-256 in that signed manifest. Unsigned, changed or older releases are refused, the files being replaced are kept as backups, and an update that gets interrupted is finished or undone at the next start. The About page also has a button that opens the release page, to update by hand.
+
+**Coming from v1.0.2 or older:** those launchers cannot check signatures. Either press Update once in v1.0.2 (it installs v1.0.3 the old way, protected only by HTTPS and a hash from this page), or - the safer route - download `spicekof2x_v1.0.3.zip` from the Releases page yourself and copy the two files over the old ones. From then on every update is signature-checked.
 
 ## Playing online
 
-- **Host:** Online page > Host. For a player outside your home network, enter your public IP and forward UDP ports 7000 and 7001 to your PC. Send the other player the join code.
+- **Host:** Online page > Host. For a player outside your home network, enter your public IP and forward UDP ports 7000 and 7001 to your PC. Send the other player the join code (ten groups of four characters).
 - **Join:** Online page > Join, paste the code, Play.
 
-Only someone with the code can join. The code keeps strangers out; it is not encryption, so play with people you trust.
+The join code holds the host's address and a 128-bit random secret. The secret is never sent over the network: both games derive encryption keys from it, so only someone with the code can join, and nobody on the network path can read or change the traffic. The code also contains your IP address, so give it only to the person you want to play. Both players need the same version; an older or newer one is refused with a message.
 
 ## Known limits
 
-- Internet play is untested.
+- Internet play between two PCs on separate connections is untested. Netplay has been tested with two copies of the game on one PC and between two PCs on one home network (delay mode, one full match).
+- Rollback is experimental: in testing, about one round in fifteen ended with the two games out of sync. The status line shows `Desync` when that is detected; use delay mode (rollback off) if it happens to you.
+- The other player always sees your IP address (the game connects directly), and can still end or desync a match on purpose. They cannot crash your game or read anything else.
+- If one player's game is restarted, both have to start again: there is no reconnecting into a running match.
 - Input history is cleared at the start of each round, so buttons held before "FIGHT" only count from the first frame.
 - Leave the in-game FPS counter off during netplay.
-- "Report a problem" saves a report file in the game folder for you to attach to a GitHub issue. Nothing is uploaded by the launcher. The log file contains the network addresses of the PCs you played with and the path of your game folder.
 
 ## Source
 
-- `src/shim` - the `d3d9.dll` proxy (C, built with clang for i686-pc-windows-msvc and lld-link).
-- `src/launcher` - the launcher (C, same toolchain).
-- `src/ggpo-patch` - the changed GGPO file (hardened input packet parsing) and the small runtime used to link GGPO without the C runtime. GGPO itself: https://github.com/pond3r/ggpo
+- `src/shim` - the `d3d9.dll` proxy (C, built with clang for i686-pc-windows-msvc and lld-link). `spk_sec.h` is the secure channel, `secb_cng.h` its Windows cryptography backend.
+- `src/launcher` - the launcher (C, same toolchain). `upd_core.h` holds the update decisions, `upd.h` the Windows file handling, `report_core.h` the report scrubbing.
+- `src/ggpo-patch` - the changed GGPO files (packet validation, bounded queues, secure-channel hooks) and the small runtime used to link GGPO without the C runtime. GGPO itself: https://github.com/pond3r/ggpo
+- `tests` - unit tests (`tests/run_tests.sh`).
+- `release` - `sign_release.sh` makes and signs the files for a release, `check_package.sh` inspects a package before it is published.
 
-For a release, attach four files: the mod zip, `update.txt`, `spicekof2x_d3d9.dll` and `spicekof2x_launcher.exe` (see `release/make_release.sh`).
-
-The build scripts use the paths of the machine they were written on and need adjusting.
+`BUILD.md` has the build, test and release commands. `SECURITY.md` describes what is protected and what is not.
 
 ## Credits and license
 
