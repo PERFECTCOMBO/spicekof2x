@@ -71,19 +71,46 @@ IMPORT BOOL WINAPI GetTextExtentPoint32A(HDC, const char *, int, SIZE *);
 IMPORT int WINAPI GetDeviceCaps(HDC, int);
 IMPORT HGDIOBJ WINAPI GetStockObject(int);
 IMPORT DWORD WINAPI SetDCBrushColor(HDC, DWORD);
-IMPORT UINT WINAPI joyGetDevCapsA(UINT, void *, UINT);
-IMPORT UINT WINAPI timeBeginPeriod(UINT);
 IMPORT HINSTANCE WINAPI ShellExecuteA(HWND, const char *, const char *, const char *, const char *, int);
 typedef struct { DWORD cb; char *r, *desk, *title; DWORD x, y, xs, ys, xc, yc, fill, flags; WORD show, r2; void *r3; HANDLE in, out, err; } SI_;
 typedef struct { HANDLE hp, ht; DWORD pid, tid; } PI_;
 IMPORT BOOL WINAPI CreateProcessA(const char *, char *, void *, void *, BOOL, DWORD, void *, const char *, SI_ *, PI_ *);
 IMPORT BOOL WINAPI CloseHandle(HANDLE);
+/* winmm is loaded from the system folder at start (dll_lockdown below), not imported */
+#define PADMAP_NO_IMPORTS
+static UINT (WINAPI *p_joyGetPosEx)(UINT, void *);
+static UINT (WINAPI *p_joyGetNumDevs)(void);
+#define joyGetPosEx(a, b) p_joyGetPosEx((a), (b))
+#define joyGetNumDevs() p_joyGetNumDevs()
 #include "padmap.h"
 #include "mini_crt.h"
 #include "migrate.h"
 
 /* ---- APIs looked up at run time (keeps the import libraries small) ---- */
-static void *dyn(const char *dll, const char *fn) { HMODULE m = LoadLibraryA(dll); return m ? GetProcAddress(m, fn) : 0; }
+/* audit (v1.0.3): every library the launcher loads by name comes from the Windows system folder (0x800 =
+ * LOAD_LIBRARY_SEARCH_SYSTEM32), never from the game folder or the current directory. The statically imported ones
+ * (kernel32, user32, gdi32, shell32) are "known DLLs", which Windows always takes from its own folder; winmm is not one of
+ * those, so its functions are loaded here as well instead of being imported. */
+IMPORT HMODULE WINAPI LoadLibraryExA(const char *, HANDLE, DWORD);
+static void *dyn(const char *dll, const char *fn) { HMODULE m = LoadLibraryExA(dll, 0, 0x800); return m ? GetProcAddress(m, fn) : 0; }
+static HMODULE secb_loadsys(const char *n) { return LoadLibraryExA(n, 0, 0x800); }
+#define SECB_LOADSYS secb_loadsys
+#include "secb_cng.h"
+static UINT (WINAPI *joyGetDevCapsA)(UINT, void *, UINT);
+static UINT (WINAPI *timeBeginPeriod)(UINT);
+static UINT WINAPI joy_none3(UINT a, void *b, UINT c) { (void)a; (void)b; (void)c; return 1; }
+static UINT WINAPI joy_none2(UINT a, void *b) { (void)a; (void)b; return 1; }
+static UINT WINAPI joy_none0(void) { return 0; }
+static UINT WINAPI time_none(UINT a) { (void)a; return 0; }
+static void dll_lockdown(void) {
+    BOOL (WINAPI *sdd)(DWORD) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetDefaultDllDirectories");
+    BOOL (WINAPI *sd)(const char *) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetDllDirectoryA");
+    if (sdd) sdd(0x800); if (sd) sd("");
+    joyGetDevCapsA = dyn("winmm.dll", "joyGetDevCapsA"); timeBeginPeriod = dyn("winmm.dll", "timeBeginPeriod");
+    p_joyGetPosEx = dyn("winmm.dll", "joyGetPosEx"); p_joyGetNumDevs = dyn("winmm.dll", "joyGetNumDevs");
+    if (!joyGetDevCapsA) joyGetDevCapsA = joy_none3; if (!timeBeginPeriod) timeBeginPeriod = time_none; if (!p_joyGetPosEx) p_joyGetPosEx = joy_none2; if (!p_joyGetNumDevs) p_joyGetNumDevs = joy_none0;
+}
+
 static BOOL (WINAPI *pTextOutW)(HDC, int, int, const WORD *, int);
 static BOOL (WINAPI *pGetTextExtentPoint32W)(HDC, const WORD *, int, SIZE *);
 static int (WINAPI *pDrawTextA)(HDC, const char *, int, RECT *, UINT);

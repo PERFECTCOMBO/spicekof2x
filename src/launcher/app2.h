@@ -13,7 +13,7 @@ static char sizeName[NSIZES][32]; static int nMon; static RECT monR[8]; static c
 static char status[160]; static DWORD statusTime;
 static const char *act_label[NACT] = {"Up", "Down", "Left", "Right", "A  (light punch)", "B  (light kick)", "C  (heavy punch)", "D  (heavy kick)", "Start", "Coin", "A+B  (roll)", "C+D  (blowback)", "B+C  (MAX / HD)", "A+C", "B+D", "A+B+C+D"};
 /* online */
-static int netMode, netDelay = 3, netRb, netPort = 7000; static char joinCode[40], pubIp[40], netName[20]; static unsigned char localIp[4]; static int haveLocal;
+static int netMode, netDelay = 3, netRb, netPort = 7000; static char joinCode[64], pubIp[40], netName[20]; static unsigned char localIp[4]; static int haveLocal;
 static int gameRunning; static char missing[32]; static char netStatus[24];
 
 static PadState base[MAXPAD], cur[MAXPAD]; static char padName[MAXPAD][40]; static int padIsDS[MAXPAD];
@@ -66,16 +66,22 @@ static void save(void) {
 static void changed(const char *what) { save(); set_status(what); }
 #define NEXT "Saved. Applies the next time the game starts."
 
-/* ---- join code: the host's address, port and a 24-bit match secret as 16 letters/digits (XXXX-XXXX-XXXX-XXXX).
- * Older 12-character codes (no secret) are still read. ---- */
+/* ---- join code (v1.0.3): the host's address, port and a 128-bit random secret as 40 letters/digits, ten groups of four.
+ * The secret keys the encrypted channel between the two games and is never sent over the network.
+ * 25 bytes: ip[4] port[2] secret[16] version[1] checksum[2]. Codes of other versions are recognised and refused with a reason. ---- */
+#define CODE_VER 3
 static const char B32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-static unsigned char code_sum(const unsigned char *b, int n) { static const unsigned char m[9] = {1, 3, 5, 7, 11, 13, 17, 19, 23}; unsigned char v = 0x5A; for (int i = 0; i < n; i++) v ^= (unsigned char)(b[i] * m[i]); return v; }
-static unsigned hostSecret;
+static void code_sum(const unsigned char *b, int n, unsigned char out[2]) {   /* typing-error check only (Fletcher-16); the secret is what keeps strangers out */
+    unsigned s1 = 0x5A, s2 = 0xA5; for (int i = 0; i < n; i++) { s1 = (s1 + b[i]) % 255; s2 = (s2 + s1) % 255; } out[0] = (unsigned char)s1; out[1] = (unsigned char)s2; }
+static unsigned char hostSecret[16]; static int hostSecretOk;
+static void secret_new(void) { hostSecretOk = secb_rand(hostSecret, 16); if (!hostSecretOk) for (int i = 0; i < 16; i++) hostSecret[i] = 0; }   /* system RNG only; no fallback */
 static void code_make(const unsigned char ip[4], unsigned port, char *out) {
-    unsigned char b[10] = {ip[0], ip[1], ip[2], ip[3], (unsigned char)(port & 255), (unsigned char)(port >> 8), (unsigned char)hostSecret, (unsigned char)(hostSecret >> 8), (unsigned char)(hostSecret >> 16), 0}; b[9] = code_sum(b, 9);
+    unsigned char b[25] = {ip[0], ip[1], ip[2], ip[3], (unsigned char)(port & 255), (unsigned char)(port >> 8)};
+    for (int i = 0; i < 16; i++) b[6 + i] = hostSecret[i];
+    b[22] = CODE_VER; code_sum(b, 23, b + 23);
     unsigned acc = 0; int nb = 0, o = 0, k = 0;
-    for (int i = 0; i < 16; i++) { while (nb < 5) { acc = (acc << 8) | (k < 10 ? b[k] : 0); k++; nb += 8; }
-        out[o++] = B32[(acc >> (nb - 5)) & 31]; nb -= 5; if (i == 3 || i == 7 || i == 11) out[o++] = '-'; }
+    for (int i = 0; i < 40; i++) { while (nb < 5) { acc = (acc << 8) | (k < 25 ? b[k] : 0); k++; nb += 8; }
+        out[o++] = B32[(acc >> (nb - 5)) & 31]; nb -= 5; acc &= (1u << nb) - 1; if (i % 4 == 3 && i != 39) out[o++] = '-'; }
     out[o] = 0;
 }
 static int ip_parse(const char *s, unsigned char ip[4], unsigned *port) {   /* a.b.c.d or a.b.c.d:port */
@@ -87,17 +93,18 @@ static int ip_parse(const char *s, unsigned char ip[4], unsigned *port) {   /* a
     if (*s == ':') { v = 0; dig = 0; for (s++; *s; s++) { if (*s < '0' || *s > '9') return 0; v = v * 10 + (unsigned)(*s - '0'); dig++; if (v > 65535) return 0; } if (!dig || !v) return 0; if (port) *port = v; }
     return 1;
 }
-static unsigned codeSecret;   /* the secret in the last code read (0 for an address or an old code) */
-static int code_read(const char *s, unsigned char ip[4], unsigned *port) {   /* 0 bad, 1 ok */
-    codeSecret = 0;
-    for (const char *q = s; *q; q++) if (*q == '.') { unsigned p = 7000; if (!ip_parse(s, ip, &p)) return 0; *port = p; return 1; }
-    unsigned char b[12] = {0}; unsigned acc = 0; int nb = 0, k = 0, n = 0;
-    for (; *s; s++) { char c = *s; if (c == ' ' || c == '-') continue; if (c >= 'a' && c <= 'z') c -= 32; if (c == 'O') c = '0'; if (c == 'I' || c == 'L') c = '1';
+static unsigned char codeSecret[16]; static int codeWhy;   /* codeWhy after a refused code: 1 = from another version of the mod, 0 = simply not valid */
+static int code_read(const char *s, unsigned char ip[4], unsigned *port) {   /* 0 refused, 1 ok */
+    unsigned char b[26] = {0}, cs[2]; unsigned acc = 0; int nb = 0, k = 0, n = 0;
+    for (int i = 0; i < 16; i++) codeSecret[i] = 0; codeWhy = 0;
+    for (; *s; s++) { char c = *s; if (c == ' ' || c == '-' || c == '\r' || c == '\n' || c == '\t') continue; if (c >= 'a' && c <= 'z') c -= 32; if (c == 'O') c = '0'; if (c == 'I' || c == 'L') c = '1';
         int v = -1; for (int i = 0; i < 32; i++) if (B32[i] == c) v = i; if (v < 0) return 0;
-        acc = (acc << 5) | (unsigned)v; nb += 5; n++; if (n > 16) return 0; if (nb >= 8) { if (k < 12) b[k++] = (unsigned char)((acc >> (nb - 8)) & 255); nb -= 8; } }
-    if (n == 12) { static const unsigned char m[6] = {1, 3, 5, 7, 11, 13}; unsigned char v = 0x5A; for (int i = 0; i < 6; i++) v ^= (unsigned char)(b[i] * m[i]); if (b[6] != v) return 0; }
-    else if (n == 16) { if (b[9] != code_sum(b, 9)) return 0; codeSecret = b[6] | ((unsigned)b[7] << 8) | ((unsigned)b[8] << 16); }
-    else return 0;
+        acc = (acc << 5) | (unsigned)v; nb += 5; n++; if (n > 40) return 0; if (nb >= 8) { if (k < 25) b[k++] = (unsigned char)((acc >> (nb - 8)) & 255); nb -= 8; acc &= (1u << nb) - 1; } }
+    if (n == 12 || n == 16 || n == 24) { codeWhy = 1; return 0; }          /* the shorter codes of v1.0 - v1.0.2 and of the unreleased 64-bit draft */
+    if (n != 40) return 0;
+    code_sum(b, 23, cs); if (cs[0] != b[23] || cs[1] != b[24]) return 0;
+    if (b[22] != CODE_VER) { codeWhy = 1; return 0; }
+    for (int i = 0; i < 16; i++) codeSecret[i] = b[6 + i];
     for (int i = 0; i < 4; i++) ip[i] = b[i]; *port = b[4] | ((unsigned)b[5] << 8);
     return *port != 0;
 }
@@ -121,8 +128,12 @@ static void save_net(void) {
     wsprintfA(v, "%d", netPort); WritePrivateProfileStringA("Netplay", "Port", v, ini);
     wsprintfA(v, "%d", netDelay); WritePrivateProfileStringA("Netplay", "Delay", v, ini);
     WritePrivateProfileStringA("Netplay", "Rollback", netRb ? "1" : "0", ini);
-    { unsigned sec = netMode == 1 ? hostSecret : 0; if (netMode == 2 && !blank(joinCode) && code_read(joinCode, ip, &port)) sec = codeSecret;
-      wsprintfA(v, "%06x", sec); WritePrivateProfileStringA("Netplay", "Secret", v, ini); wsprintfA(v, "%06x", hostSecret); WritePrivateProfileStringA("Netplay", "HostSecret", v, ini); }
+    { static const char hx[] = "0123456789abcdef"; const unsigned char *sec = 0; char h[36];
+      if (netMode == 1 && hostSecretOk) sec = hostSecret; else if (netMode == 2 && !blank(joinCode) && code_read(joinCode, ip, &port)) sec = codeSecret;
+      for (int i = 0; i < 16; i++) { unsigned char c = sec ? sec[i] : 0; h[2 * i] = hx[c >> 4]; h[2 * i + 1] = hx[c & 15]; } h[32] = 0;
+      WritePrivateProfileStringA("Netplay", "Secret", sec ? h : "", ini);
+      for (int i = 0; i < 16; i++) { h[2 * i] = hx[hostSecret[i] >> 4]; h[2 * i + 1] = hx[hostSecret[i] & 15]; }
+      WritePrivateProfileStringA("Netplay", "HostSecret", hostSecretOk ? h : "", ini); }
     WritePrivateProfileStringA("Netplay", "JoinCode", joinCode, ini);
     WritePrivateProfileStringA("Netplay", "PublicIP", pubIp, ini);
     WritePrivateProfileStringA("Netplay", "Name", netName, ini);
@@ -131,7 +142,8 @@ static void save_net(void) {
 /* the code player 2 needs: from the public address when one is entered, else this PC's home-network address */
 static int host_code(char *out, int *isPublic) {
     unsigned char ip[4]; *isPublic = 0;
-    if (!hostSecret) { typedef unsigned char (WINAPI *RG_t)(void *, unsigned long); RG_t rg = (RG_t)dyn("advapi32.dll", "SystemFunction036"); unsigned r = 0; if (rg) rg(&r, 4); if (!r) r = GetTickCount() * 2654435761u; hostSecret = (r & 0xffffff) | 1; }
+    if (!hostSecretOk) secret_new();
+    if (!hostSecretOk) return 0;
     if (!blank(pubIp) && ip_parse(pubIp, ip, 0)) { *isPublic = 1; code_make(ip, (unsigned)netPort, out); return 1; }
     if (haveLocal) { code_make(localIp, (unsigned)netPort, out); return 1; }
     out[0] = 0; return 0;
@@ -180,7 +192,8 @@ static void launch_game(void) {
     if (gameRunning) return;
     check_files();
     if (missing[0]) { wsprintfA(cmd, "%s is missing.\n\nPut this launcher in the KOF XIII Climax folder, next to game.exe.", missing); MessageBoxA(hwnd, cmd, "spicekof2x", 0x10); return; }
-    if (netMode == 2 && !blank(joinCode) && !code_read(joinCode, ip, &port)) { MessageBoxA(hwnd, "That join code isn't valid. Check it with the host, or clear it.", "spicekof2x", 0x30); return; }
+    if (netMode == 2 && blank(joinCode)) { MessageBoxA(hwnd, "Paste the host's join code on the Online page first.", "spicekof2x", 0x30); return; }
+    if (netMode == 2 && !code_read(joinCode, ip, &port)) { MessageBoxA(hwnd, codeWhy ? "That join code is from another version of the mod. Both players need the same version; ask the host for a new code." : "That join code isn't valid. Check it with the host.", "spicekof2x", 0x30); return; }
     save(); save_net(); WritePrivateProfileStringA("Status", "Cancel", "0", ini); WritePrivateProfileStringA("Status", "Net", "starting", ini); WritePrivateProfileStringA(0, 0, 0, ini); netStatus[0] = 0;
     if (pSetCurrentDirectoryA) pSetCurrentDirectoryA(gdir);
     wsprintfA(cmd, "\"%stypex_loader.exe\" game.exe", gdir);

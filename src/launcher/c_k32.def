@@ -14,3 +14,4 @@ CloseHandle@4
 CopyFileA@12
 GetFileAttributesA@4
 GetCommandLineA@0
+LoadLibraryExA@12

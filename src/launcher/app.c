@@ -3,7 +3,7 @@
 
 /* ---------------- pages (each returns the y below its last element) ---------------- */
 static const char *net_summary(char *t) {
-    unsigned char ip[4]; unsigned port; int pub; char code[20];
+    unsigned char ip[4]; unsigned port; int pub; char code[56];
     if (netMode == 1) { if (host_code(code, &pub)) wsprintfA(t, "Hosting as player 1 - join code %s", code); else wsprintfA(t, "Hosting as player 1"); }
     else if (netMode == 2) { if (blank(joinCode)) wsprintfA(t, "Joining as player 2 - looking for a host on your network");
         else if (code_read(joinCode, ip, &port)) wsprintfA(t, "Joining as player 2 - host %u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]); else wsprintfA(t, "Joining as player 2 - the join code is not valid"); }
@@ -14,12 +14,14 @@ static int page_home(int x, int y, int w) {
     char t[200];
     y = header(x, y, "The King of Fighters XIII Climax", "Taito Type X2 arcade build with the spicekof2x mod");
     int hh = SC(112); rrect(x, y, w, hh, SC(7), T.card, T.cardB);
-    int st = !gameRunning ? 0 : netStatus[0] == 'w' ? 1 : netStatus[0] == 'c' && netStatus[1] == 'o' ? 2 : netStatus[0] == 'm' ? 3 : netStatus[0] == 'l' ? 4 : 5;
-    const char *big = st == 1 ? (netMode == 2 ? "Looking for the host..." : "Waiting for player 2...") : st == 2 ? "Connected - match in progress" : st == 3 ? "Version mismatch" : st == 4 ? "Connection lost" : st == 5 ? "The game is running"
+    int st = !gameRunning ? 0 : netStatus[0] == 'w' ? 1 : netStatus[0] == 'c' && netStatus[1] == 'o' ? 2 : netStatus[0] == 'm' ? 3 : netStatus[0] == 'l' ? 4 : netStatus[0] == 't' ? 7 : netStatus[0] == 'n' ? 6 : 5;
+    const char *big = st == 1 ? (netMode == 2 ? "Looking for the host..." : "Waiting for player 2...") : st == 2 ? "Connected - match in progress" : st == 3 ? "Version mismatch" : st == 4 ? "Connection lost" : st == 7 ? "Match stopped" : st == 6 ? "Online play is off" : st == 5 ? "The game is running"
                     : missing[0] ? "Game files not found" : netMode == 1 ? "Ready to host" : netMode == 2 ? "Ready to join" : "Ready to play";
     text(x + SC(24), y + SC(24), big, T.text, fSub);
     if (missing[0] && !gameRunning) { wsprintfA(t, "%s is missing. Put this launcher next to game.exe.", missing); textclip(x + SC(24), y + SC(60), w - SC(230), t, T.bad, fBody); }
-    else if (st == 3) textclip(x + SC(24), y + SC(60), w - SC(230), "The other PC has a different version of the mod. Install the same build on both.", T.bad, fBody);
+    else if (st == 3) textclip(x + SC(24), y + SC(60), w - SC(230), "The other PC has a different version of the mod. Both players need the same version (About > Check now).", T.bad, fBody);
+    else if (st == 6) textclip(x + SC(24), y + SC(60), w - SC(230), netStatus[2] == 'c' && netStatus[3] == 'r' ? "Windows' cryptography library could not be used, so the game started without online play." : "No join code was set, so the game started without online play. Start the match from this launcher.", T.bad, fBody);
+    else if (st == 7) textclip(x + SC(24), y + SC(60), w - SC(230), "The two PCs came out of the select screens with different teams or a different order, so online play was stopped. Close the game on both PCs and start the match again.", T.bad, fBody);
     else if (st == 4) textclip(x + SC(24), y + SC(60), w - SC(230), "The other player stopped responding. Close the game and start again.", T.bad, fBody);
     else textclip(x + SC(24), y + SC(60), w - SC(230), net_summary(t), T.text2, fBody);
     if (gameRunning && netMode) { if (button(x + w - SC(24) - SC(150), y + (hh - SC(46)) / 2, SC(150), SC(46), st == 1 ? "Cancel" : "Close game", 0, 0, 0)) { WritePrivateProfileStringA("Status", "Cancel", "1", ini); WritePrivateProfileStringA(0, 0, 0, ini); set_status("Closing the game..."); } }
@@ -48,11 +50,11 @@ static int page_online(int x, int y, int w) {
     textbox(rx - SC(220), y + (ROWH - SC(34)) / 2, SC(220), SC(34), netName, 13, 3, "e.g. PLAYER1", fBody);
     y += ROWH + SC(4);
     if (netMode == 1) {
-        char code[28]; int pub, have = host_code(code, &pub), hh = SC(124);
+        char code[56]; int pub, have = host_code(code, &pub), hh = SC(124);
         rrect(x, y, w, hh, SC(5), T.card, T.cardB);
         text(x + SC(24), y + SC(18), "Your join code", T.text2, fBody);
-        text(x + SC(24), y + SC(42), have ? code : "No network found", have ? T.text : T.bad, fCode);
-        textclip(x + SC(24), y + SC(88), w - SC(190), !have ? "Connect this PC to a network, or enter your public IP address below." : pub ? "Made from your public IP address. Send it to player 2." : "Works for a PC on your own network only. For internet play, fill in the box below.", T.text2, fCap);
+        text(x + SC(24), y + SC(42), have ? code : hostSecretOk ? "No network found" : "Can't make a code", have ? T.text : T.bad, have ? fBold : fCode);
+        textclip(x + SC(24), y + SC(88), w - SC(190), !hostSecretOk ? "Windows did not provide secure random numbers, so no join code can be made on this PC." : !have ? "Connect this PC to a network, or enter your public IP address below." : pub ? "Made from your public IP address. Send it to player 2." : "Works for a PC on your own network only. For internet play, fill in the box below.", T.text2, fCap);
         if (button(rx - SC(110), y + SC(40), SC(110), SC(36), "Copy", 1, !have, I_COPY)) { clip_copy(code); set_status("Join code copied."); }
         y += hh + SC(4);
         row(x, y, w, I_GLOBE, "Public IP address", "For internet play. Also forward UDP ports 7000 and 7001 to this PC on your router.", SC(230));
@@ -60,12 +62,12 @@ static int page_online(int x, int y, int w) {
         if (!blank(pubIp)) { unsigned char ip[4]; if (!ip_parse(pubIp, ip, 0)) { y += ROWH; text(x + SC(56), y + SC(4), "That is not an IP address (four numbers with dots).", T.bad, fCap); y += SC(22) - ROWH; } }
         y += ROWH + SC(4);
     } else if (netMode == 2) {
-        row(x, y, w, I_PASTE, "Join code", "From the host. Empty = find a host on your own network.", SC(400));
-        textbox(rx - SC(390), y + (ROWH - SC(34)) / 2, SC(296), SC(34), joinCode, sizeof joinCode, 1, "XXXX-XXXX-XXXX-XXXX", fBold);
+        row(x, y, w, I_PASTE, "Join code", "From the host", SC(560));
+        textbox(rx - SC(550), y + (ROWH - SC(34)) / 2, SC(456), SC(34), joinCode, sizeof joinCode, 1, "ten groups of four, e.g. XXXX-XXXX-...", fBody);
         if (button(rx - SC(86), y + (ROWH - SC(34)) / 2, SC(86), SC(34), "Paste", 0, 0, 0)) { clip_paste(joinCode, sizeof joinCode, 0); save_net(); focusId = 0; }
         y += ROWH;
         if (!blank(joinCode)) { unsigned char ip[4]; unsigned port; int ok = code_read(joinCode, ip, &port);
-            if (ok) wsprintfA(t, "Host found in the code: %u.%u.%u.%u, port %u", ip[0], ip[1], ip[2], ip[3], port); else wsprintfA(t, "This code is not valid. Check it with the host.");
+            if (ok) wsprintfA(t, "Host found in the code: %u.%u.%u.%u, port %u", ip[0], ip[1], ip[2], ip[3], port); else wsprintfA(t, codeWhy ? "This code is from another version of the mod. Both players need the same version; ask the host for a new code." : "This code is not valid. Check it with the host.");
             text(x + SC(56), y + SC(4), t, ok ? T.good : T.bad, fCap); y += SC(22); }
         y += SC(4);
     }
@@ -157,75 +159,40 @@ static int page_game(int x, int y, int w) {
 }
 
 #include "upd.h"
-/* ---------------- problem report: saved as a file for a GitHub issue (or sent to a webhook set in the ini) ----------------
- * Sent only when the person presses Send and confirms. [Report] Webhook= in the ini overrides the address. */
-static const char reportUrlDefault[] = "";   /* no address is built in. [Report] Webhook= in the ini sends reports straight to a Discord webhook instead */
-static char reportText[160]; static int reportLogs = 1; static DWORD reportSentAt;
-static int jesc(char *o, const char *s) { int n = 0; for (; *s; s++) { unsigned char c = (unsigned char)*s; if (c == '"' || c == '\\') { o[n++] = '\\'; o[n++] = (char)c; } else if (c < 32 || c > 126) o[n++] = ' '; else o[n++] = (char)c; } o[n] = 0; return n; }
-static int mcat(char *o, int n, const char *s) { while (*s) o[n++] = *s++; return n; }
-/* last `cap` bytes of a file appended to the body as one multipart file part; returns new length */
-static int add_file(char *body, int n, int room, int idx, const char *dir, const char *name, int cap) {
-    HANDLE (WINAPI *cf)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE) = dyn("kernel32.dll", "CreateFileA");
-    BOOL (WINAPI *rf)(HANDLE, void *, DWORD, DWORD *, void *) = dyn("kernel32.dll", "ReadFile");
-    DWORD (WINAPI *gs)(HANDLE, DWORD *) = dyn("kernel32.dll", "GetFileSize"); DWORD (WINAPI *sp)(HANDLE, LONG, LONG *, DWORD) = dyn("kernel32.dll", "SetFilePointer");
-    char path[400], hd[300]; if (!cf || !rf || !gs || !sp) return n;
-    wsprintfA(path, "%s%s", dir, name);
-    HANDLE f = cf(path, 0x80000000u, 3, 0, 3, 0x80, 0); if (f == (HANDLE)-1) return n;
-    DWORD size = gs(f, 0), want = size > (DWORD)cap ? (DWORD)cap : size, got = 0;
-    int hl = wsprintfA(hd, "--spk2xBOUND7d93b\r\nContent-Disposition: form-data; name=\"files[%d]\"; filename=\"%s\"\r\nContent-Type: text/plain\r\n\r\n", idx, name);
-    if (size != 0xFFFFFFFFu && want && n + hl + (int)want + 64 < room) { if (size > want) sp(f, (LONG)(size - want), 0, 0);
-        for (int i = 0; i < hl; i++) body[n++] = hd[i];
-        if (rf(f, body + n, want, &got, 0)) n += (int)got;
-        body[n++] = '\r'; body[n++] = '\n'; }
-    CloseHandle(f); return n;
-}
+/* ---------------- problem report (v1.0.3): one text file in the game folder, nothing is uploaded ----------------
+ * The file holds the description, the online settings and the end of spicekof2x.log, passed through report_scrub():
+ * no IP addresses, join codes, secrets, folder path or Windows user name. spicekof2x.ini (which holds the join secret) is never read for it. */
+#include "report_core.h"
+static char reportText[160];
 static void send_report(void) {
-    char url[300], msg[900], esc[400]; WORD whost[80], wpath[260]; int room = 1400000;
+    enum { LOGMAX = 200000, OUTMAX = 260000 };
+    HANDLE (WINAPI *gf)(HANDLE) = dyn("kernel32.dll", "GlobalFree");
+    char pth[360], lp[360], head[500]; int k, n = 0, o = 0;
     if (blank(reportText)) { MessageBoxA(hwnd, "Type a short description of the problem first.", "Report a problem", 0x30); return; }
-    if (reportSentAt && GetTickCount() - reportSentAt < 30000) { set_status("A report was just sent. Wait a moment before sending another."); return; }
-    GetPrivateProfileStringA("Report", "Webhook", reportUrlDefault, url, sizeof url, ini);
-    if (!url[0]) {   /* v1.0.2: nothing is uploaded. Write the report next to the game and open the project's issue page */
-        char pth[360], txt[700]; int k = wsprintfA(txt, "spicekof2x problem report (version " SPK_VER ")\r\n\r\n%s\r\n\r\nmode %s, delay %d, rollback %d\r\n", reportText, netMode == 1 ? "host" : netMode == 2 ? "join" : "offline", netDelay, netRb);
-        wsprintfA(pth, "%sspicekof2x_report.txt", gdir);
-        if (!upd_write(pth, txt, k)) { set_status("Couldn't write the report file to the game folder."); return; }
-        if (MessageBoxA(hwnd, "Your report was saved as spicekof2x_report.txt in the game folder. Nothing was uploaded.\n\n"
-                              "To send it, open a new issue on the project's GitHub page and attach that file. Attaching spicekof2x.log helps too, "
-                              "but it contains the network addresses of the PCs you played with and this PC's folder path, and GitHub issues are public.\n\n"
-                              "Open the GitHub issue page and the game folder now?", "Report a problem", 0x24) == 6) {
-            ShellExecuteA(hwnd, "open", "https://github.com/PERFECTCOMBO/spicekof2x/issues/new", 0, 0, 1); ShellExecuteA(hwnd, "open", gdir, 0, 0, 1); }
-        reportText[0] = 0; set_status("Report saved as spicekof2x_report.txt."); return;
-    }
-    wsprintfA(msg, "This sends to the mod's developer on Discord:\n\n  - your description\n  - your online settings (mode, delay, rollback) and player name\n%s\nNothing is sent unless you press Yes.\n\nSend the report?",
-              reportLogs ? "  - the game's log files from this folder (spicekof2x.log, the newest rollback trace).\n    They include network addresses of the PCs you played with and this PC's folder path.\n" : "");
-    if (MessageBoxA(hwnd, msg, "Report a problem", 0x24) != 6) return;
-    GetPrivateProfileStringA("Report", "Webhook", reportUrlDefault, url, sizeof url, ini);
-    const char *h = url; if (h[0] == 'h' && h[4] == 's' && h[5] == ':') h += 8; else { set_status("The report address is not valid."); return; }
-    int i = 0; for (; h[i] && h[i] != '/' && i < 79; i++) whost[i] = (WORD)h[i]; whost[i] = 0;
-    const char *pth = h + i; int j = 0; for (; pth[j] && j < 259; j++) wpath[j] = (WORD)pth[j]; wpath[j] = 0;
-    if (!whost[0] || !wpath[0]) { set_status("The report address is not valid."); return; }
-    char *body = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, (DWORD)room) : 0; if (!body) return;
-    int n = 0; jesc(esc, reportText);
-    n = mcat(body, n, "--spk2xBOUND7d93b\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n");
-    n += wsprintfA(body + n, "{\"username\":\"KOF XIII Launcher\",\"content\":\"**Problem report**\\n%s\\n`mode %s, delay %d, rollback %d, name ", esc, netMode == 1 ? "host" : netMode == 2 ? "join" : "offline", netDelay, netRb);
-    jesc(esc, netName); n = mcat(body, n, esc); n = mcat(body, n, "`\"}\r\n");
-    if (reportLogs) { n = add_file(body, n, room, 0, gdir, "spicekof2x.log", 600000); n = add_file(body, n, room, 1, gdir, "spicekof2x_trace_r1.txt", 500000); }
-    n = mcat(body, n, "--spk2xBOUND7d93b--\r\n");
-    void *(WINAPI *wo)(const WORD *, DWORD, const WORD *, const WORD *, DWORD) = dyn("winhttp.dll", "WinHttpOpen");
-    void *(WINAPI *wc)(void *, const WORD *, WORD, DWORD) = dyn("winhttp.dll", "WinHttpConnect");
-    void *(WINAPI *wr)(void *, const WORD *, const WORD *, const WORD *, const WORD *, const WORD **, DWORD) = dyn("winhttp.dll", "WinHttpOpenRequest");
-    BOOL (WINAPI *ws)(void *, const WORD *, DWORD, void *, DWORD, DWORD, DWORD) = dyn("winhttp.dll", "WinHttpSendRequest");
-    BOOL (WINAPI *wv)(void *, void *) = dyn("winhttp.dll", "WinHttpReceiveResponse");
-    BOOL (WINAPI *wq)(void *, DWORD, const WORD *, void *, DWORD *, DWORD *) = dyn("winhttp.dll", "WinHttpQueryHeaders");
-    BOOL (WINAPI *wx)(void *) = dyn("winhttp.dll", "WinHttpCloseHandle");
-    DWORD code = 0, sz = 4; int ok = 0;
-    static const WORD agent[] = {'s','p','i','c','e','k','o','f','2','x',0}, post[] = {'P','O','S','T',0};
-    static const WORD hdr[] = {'C','o','n','t','e','n','t','-','T','y','p','e',':',' ','m','u','l','t','i','p','a','r','t','/','f','o','r','m','-','d','a','t','a',';',' ','b','o','u','n','d','a','r','y','=','s','p','k','2','x','B','O','U','N','D','7','d','9','3','b',0};
-    if (wo && wc && wr && ws && wv && wq && wx) { void *se = wo(agent, 0, 0, 0, 0), *co = se ? wc(se, whost, 443, 0) : 0, *rq = co ? wr(co, post, wpath, 0, 0, 0, 0x00800000) : 0;
-        if (rq && ws(rq, hdr, (DWORD)-1, body, (DWORD)n, (DWORD)n, 0) && wv(rq, 0) && wq(rq, 19 | 0x20000000, 0, &code, &sz, 0)) ok = code >= 200 && code < 300;
-        if (rq) wx(rq); if (co) wx(co); if (se) wx(se); }
-    if (ok) { reportSentAt = GetTickCount(); reportText[0] = 0; set_status("Report sent. Thank you."); }
-    else { char t[120]; wsprintfA(t, code ? "The report was not accepted (error %u)." : "Could not reach the report server. Check the internet connection.", code); set_status(t); MessageBoxA(hwnd, t, "Report a problem", 0x30); }
+    char *raw = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, 2200000) : 0, *out = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, OUTMAX + 1024) : 0;
+    if (!raw || !out) { set_status("Couldn't make the report."); return; }
+    k = wsprintfA(head, "spicekof2x problem report (version " SPK_VER ")\r\n\r\n%s\r\n\r\nmode %s, delay %d, rollback %d\r\n\r\n---- end of spicekof2x.log (addresses, codes and folder names removed) ----\r\n",
+                  reportText, netMode == 1 ? "host" : netMode == 2 ? "join" : "offline", netDelay, netRb);
+    o = report_scrub(head, k, gdir, out, OUTMAX);
+    wsprintfA(lp, "%sspicekof2x.log", gdir);
+    n = upd_read(lp, raw, 2200000 - 1);
+    if (n == -3) n = 2200000 - 1;                                   /* a very long log: only its start was read; still use the tail of that */
+    if (n > 0) { int from = n > LOGMAX ? n - LOGMAX : 0; while (from > 0 && from < n && raw[from - 1] != '\n') from++; o += report_scrub(raw + from, n - from, gdir, out + o, OUTMAX - o); }
+    else o += report_scrub("(no log file found)\r\n", 21, 0, out + o, OUTMAX - o);
+    wsprintfA(pth, "%sspicekof2x_report.txt", gdir);
+    k = upd_write(pth, out, o);
+    if (gf) { gf(raw); gf(out); }
+    if (!k) { set_status("Couldn't write the report file to the game folder."); return; }
+    if (MessageBoxA(hwnd, "Your report was saved as spicekof2x_report.txt in the game folder. Nothing was uploaded.\n\n"
+                          "It contains your description, your online settings and the end of the game's log, with network addresses, join codes "
+                          "and folder names removed. To send it, open a new issue on the project's GitHub page and attach that one file.\n\n"
+                          "Open the GitHub issue page and the game folder now?", "Report a problem", 0x24) == 6) {
+        ShellExecuteA(hwnd, "open", "https://github.com/PERFECTCOMBO/spicekof2x/issues/new", 0, 0, 1); ShellExecuteA(hwnd, "open", gdir, 0, 0, 1); }
+    reportText[0] = 0; set_status("Report saved as spicekof2x_report.txt.");
 }
+#ifdef SPK_TEST
+#include "wintest.h"
+#endif
 static int page_about(int x, int y, int w) {
     static const char *lines[] = {"Built-in decryption: the game starts without cryptserver.", "Window and borderless display, sharp scaling, optional native 1080p.",
         "Controller support for two players, with instant rebinding.", "Online play for two PCs with a host and join code (in development).", "",
@@ -238,7 +205,7 @@ static int page_about(int x, int y, int w) {
     { int rx = x + w - SC(16);
       row(x, y, w, I_DOC, "What went wrong?", "One line is enough, e.g. \"desync in round 2 after a fireball\"", SC(380));
       textbox(rx - SC(370), y + (ROWH - SC(34)) / 2, SC(370), SC(34), reportText, sizeof reportText, 4, "Describe the problem", fBody); y += ROWH + SC(4);
-      row(x, y, w, I_GLOBE, "Save the report", "Saves a file to attach to a GitHub issue. Nothing is uploaded.", SC(150));
+      row(x, y, w, I_GLOBE, "Save the report", "One file for a GitHub issue. Addresses, codes and folder names are removed. Nothing is uploaded.", SC(150));
       if (button(rx - SC(140), y + (ROWH - SC(34)) / 2, SC(140), SC(34), "Save report", 1, 0, 0)) send_report();
       y += ROWH; }
     return y;
@@ -400,10 +367,16 @@ static void selftest(void) {
     se("SPICEKOF2X_PROFILE", 0);
 }
 void __stdcall start(void) {
+    dll_lockdown();   /* before anything is loaded by name */
     load_apis();
     { char me[300]; DWORD n = GetModuleFileNameA(0, me, 299); me[n] = 0; int st = 0;
       for (DWORD i = 0; i + 8 <= n; i++) { static const char w[] = "selftest"; int m = 1; for (int j = 0; j < 8; j++) if ((me[i + j] | 32) != w[j]) { m = 0; break; } if (m) st = 1; }
       if (st) { spk_dir(gdir); selftest(); ExitProcess(0); } }
+#ifdef SPK_TEST
+    { char me[300]; DWORD n = GetModuleFileNameA(0, me, 299); me[n] = 0; int ut = 0;
+      for (DWORD i = 0; i + 7 <= n; i++) { static const char w[] = "updtest"; int m = 1; for (int j = 0; j < 7; j++) if ((me[i + j] | 32) != w[j]) { m = 0; break; } if (m) ut = 1; }
+      if (ut) { spk_dir(gdir); wintest_run(); ExitProcess(0); } }
+#endif
     { BOOL (WINAPI *ctx)(HANDLE) = dyn("user32.dll", "SetProcessDpiAwarenessContext"); if (!ctx || !ctx((HANDLE)-4)) SetProcessDPIAware(); }
     load_theme();
     spk_migrate(); spk_dir(gdir); pad_ini_path(ini); pad_load(ini, map, stick);
@@ -425,8 +398,11 @@ void __stdcall start(void) {
       netDelay = GetPrivateProfileIntA("Netplay", "Delay", 3, ini); if (netDelay < 1) netDelay = 1; if (netDelay > 8) netDelay = 8;
       netPort = GetPrivateProfileIntA("Netplay", "Port", 7000, ini); if (netPort < 1 || netPort > 65535) netPort = 7000;
       netRb = GetPrivateProfileIntA("Netplay", "Rollback", 0, ini) != 0;
-      { char hs[16]; GetPrivateProfileStringA("Netplay", "HostSecret", "", hs, sizeof hs, ini); hostSecret = 0; for (int i = 0; hs[i]; i++) { char c = hs[i] | 32; hostSecret = hostSecret * 16 + (unsigned)(c >= 'a' ? c - 'a' + 10 : c - '0'); } hostSecret &= 0xffffff;
-        if (!hostSecret) { typedef unsigned char (WINAPI *RG_t)(void *, unsigned long); RG_t rg = (RG_t)dyn("advapi32.dll", "SystemFunction036"); unsigned r = 0; if (rg) rg(&r, 4); if (!r) r = GetTickCount() * 2654435761u; hostSecret = (r & 0xffffff) | 1; } }
+      { char hs[40]; GetPrivateProfileStringA("Netplay", "HostSecret", "", hs, sizeof hs, ini); int nh = 0, any = 0; while (hs[nh]) nh++;
+        hostSecretOk = 0; for (int i = 0; i < 16; i++) hostSecret[i] = 0;
+        if (nh == 32) { hostSecretOk = 1; for (int i = 0; i < 32; i++) { char c = hs[i] | 32; int d = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1; if (d < 0) { hostSecretOk = 0; break; } hostSecret[i / 2] |= (unsigned char)(i & 1 ? d : d << 4); }
+            for (int i = 0; i < 16; i++) any |= hostSecret[i]; if (!any) hostSecretOk = 0; }
+        if (!hostSecretOk) secret_new(); }   /* older builds stored a shorter secret: a fresh 128-bit one replaces it */
       GetPrivateProfileStringA("Netplay", "JoinCode", "", joinCode, sizeof joinCode, ini); GetPrivateProfileStringA("Netplay", "PublicIP", "", pubIp, sizeof pubIp, ini); GetPrivateProfileStringA("Netplay", "Name", "", netName, sizeof netName, ini);
       if (netMode == 2 && !joinCode[0]) GetPrivateProfileStringA("Netplay", "Peer", "", joinCode, sizeof joinCode, ini); }
     for (int i = 0; i < NSIZES; i++) wsprintfA(sizeName[i], "%d x %d%s", sizes[i][0], sizes[i][1], i == 0 ? " (native)" : "");
@@ -450,7 +426,7 @@ void __stdcall start(void) {
     { int ww = SC(1080), wh = SC(720), sw = GetSystemMetrics(0), sh = GetSystemMetrics(1); if (ww > sw - 40) ww = sw - 40; if (wh > sh - 80) wh = sh - 80;
       SetWindowPos(hwnd, 0, (sw - ww) / 2, (sh - wh) / 2, ww, wh, 0x0044 /*NOZORDER|SHOWWINDOW*/); }
     SetTimer(hwnd, 1, 15, 0);
-    updAuto = GetPrivateProfileIntA("Update", "Check", 1, ini) != 0; if (updAuto) upd_check();
+    upd_startup();
     MSG msg;
     while (GetMessageA(&msg, 0, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }
     ExitProcess(0);
