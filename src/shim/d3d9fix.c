@@ -261,7 +261,7 @@ static int cfgNetHud = 1, cfgNetHudTop;
 static volatile int cfgFps;   /* [Display] ShowFPS=1: frames shown per second, top-left corner */
 static int cfgHudFilter = 1;
 static char cfgStage[16]; static unsigned stageIdx; static void np_hook_stage(void);
-static int cfgW, cfgH, cfgBorderless, cfgWindowed = 1, cfgRW = 1280, cfgRH = 720, cfgMonitor, cfgKeepAspect = 1, cfgVerbose, cfgScale = 1, cfgVsync = 1, cfgHiRes, cfgHiMode, cfgSharpen, cfgProbe; static int cfgRbTypes = 1023, cfgRbStress, cfgRbSync, cfgRbGgpo, cfgRbGgCheck = 7; static int cfgNet, cfgNetEcho, cfgNetPort = 7000, cfgNetDelay = 3, cfgNetRb, cfgNetRbDelay = 2; static char cfgNetPeer[64]; /* 0 off, 1 sharp, 2 smooth */
+static int cfgW, cfgH, cfgBorderless, cfgWindowed = 1, cfgRW = 1280, cfgRH = 720, cfgMonitor, cfgKeepAspect = 1, cfgVerbose, cfgScale = 1, cfgVsync = 1, cfgHiRes, cfgHiMode, cfgSharpen, cfgProbe; static int npFixTs = 1, cfgNetHitchMs; static int cfgNetAuto, cfgNetAdapt, cfgNetPingAdd, cfgNetPingStep, cfgNetPingStepAt = 1800; static int cfgRbTypes = 1023, cfgRbStress, cfgRbSync, cfgRbGgpo, cfgRbGgCheck = 7; static int cfgNet, cfgNetEcho, cfgNetPort = 7000, cfgNetDelay = 3, cfgNetRb, cfgNetRbDelay = 2; static char cfgNetPeer[64]; /* 0 off, 1 sharp, 2 smooth */
 static UINT curW, curH;
 static unsigned long frames;
 static DWORD t0;
@@ -329,9 +329,16 @@ static void init_paths(void) {
       cfgNetHud = GetPrivateProfileIntA("Netplay", "ShowStats", 1, inipath) != 0;
       { char sp[8]; GetPrivateProfileStringA("Netplay", "StatsPosition", "bottom", sp, sizeof sp, inipath); cfgNetHudTop = sp[0] == 't' || sp[0] == 'T'; }   /* the ping / delay / rollback / sync line at the bottom of an online match */
       cfgNetRb = GetPrivateProfileIntA("Netplay", "Rollback", 0, inipath) != 0; if (cfgNetEcho) cfgNetRb = 0;
+      cfgNetAuto = GetPrivateProfileIntA("Netplay", "AutoDelay", 0, inipath) != 0;
+      cfgNetAdapt = GetPrivateProfileIntA("Netplay", "AutoDelayAdapt", 0, inipath) != 0;
       { int i = 0; for (; inipath[i] && i < 299; i++) inipathG[i] = inipath[i]; inipathG[i] = 0; }
 #ifdef SPK_TEST
       cfgNetLoadLag = (int)GetPrivateProfileIntA("Debug", "NetLoadLagMs", 0, inipath);
+      cfgNetPingStep = (int)GetPrivateProfileIntA("Debug", "NetPingStep", 0, inipath); if (cfgNetPingStep < 0 || cfgNetPingStep > 900) cfgNetPingStep = 0;   /* test build: the pretend ping rises by this much after 1800 replies (about half a minute) */
+      cfgNetPingStepAt = (int)GetPrivateProfileIntA("Debug", "NetPingStepAt", 1800, inipath); if (cfgNetPingStepAt < 0) cfgNetPingStepAt = 1800;
+      cfgNetHitchMs = (int)GetPrivateProfileIntA("Debug", "NetHitchMs", 0, inipath); if (cfgNetHitchMs < 0 || cfgNetHitchMs > 2000) cfgNetHitchMs = 0;
+      npFixTs = GetPrivateProfileIntA("Debug", "NetOldTimeSync", 0, inipath) == 0;
+      cfgNetPingAdd = (int)GetPrivateProfileIntA("Debug", "NetPingAdd", 0, inipath); if (cfgNetPingAdd < 0 || cfgNetPingAdd > 900) cfgNetPingAdd = 0;   /* test build: pretend the ping is this much higher (for the automatic delay) */
       cfgNetSkew = (int)GetPrivateProfileIntA("Debug", "NetMenuSkew", 0, inipath); cfgNetNoMenuBar = (int)GetPrivateProfileIntA("Debug", "NetNoMenuBarrier", 0, inipath);
       cfgNetFuzz = (int)GetPrivateProfileIntA("Debug", "NetFuzz", 0, inipath); cfgNetLoss = (int)GetPrivateProfileIntA("Debug", "NetLossPct", 0, inipath); if (cfgNetLoss < 0 || cfgNetLoss > 90) cfgNetLoss = 0; cfgNetScript = GetPrivateProfileIntA("Debug", "NetScript", 0, inipath); cfgNetNoMute = GetPrivateProfileIntA("Debug", "NetNoMute", 0, inipath) != 0; cfgNetNoSilent = GetPrivateProfileIntA("Debug", "NetNoSilent", 0, inipath) != 0; cfgNetLat = GetPrivateProfileIntA("Debug", "NetLatencyMs", 0, inipath); cfgNetTrace = GetPrivateProfileIntA("Debug", "NetTrace", 0, inipath) != 0; cfgNetTraceBadOnly = GetPrivateProfileIntA("Debug", "NetTrace", 0, inipath) == 2; cfgNetHpLo = GetPrivateProfileIntA("Debug", "NetHpLog", 0, inipath); cfgNetDump = GetPrivateProfileIntA("Debug", "NetDump", 0, inipath);
 #endif
@@ -1858,11 +1865,18 @@ static bool __cdecl gg_load(unsigned char *buffer, int len) { (void)len; RbGgSav
 static bool __cdecl gg_logstate(char *f, unsigned char *b, int l) { (void)f; (void)b; (void)l; return true; }
 static void __cdecl gg_free(void *buffer) { RbGgSave *g = (RbGgSave *)buffer; g->used = 0; }
 static int rbGgRunning, rbGgAhead, rbGgLost; static unsigned rbGgStall;
+/* v1.0.5: how the "you are ahead of the other PC" advice of the rollback library is followed. One frame ahead means one
+ * frame's worth of time to give back. A tick that returns early costs only a millisecond or two (the frame limiter absorbs
+ * it), so the old code gave back almost nothing and a PC that got ahead stayed ahead, with the other one rolling back
+ * for the rest of the round. Now each frame given back is a real frame-long wait, and they are spread out instead of
+ * taken in one freeze. npTs* are per-round counters for the log. */
+static int npHolding; static unsigned npHoldT0, npHoldF, npTsEvents, npTsAsked, npTsHeld;
+static int fpsShift;   /* frames the 60 fps limiter must move its schedule back by: without this it would hurry the next frames and take the given-back time right back */
 static bool __cdecl gg_event(GGPOEvent *e) {
     static const char *const nm[] = {"connected to peer", "synchronizing", "synchronized", "running", "disconnected", "timesync", "connection interrupted", "connection resumed"};
     int c = e->code - 1000;
     if (e->code == GGPO_EVENTCODE_RUNNING) rbGgRunning = 1;
-    if (e->code == GGPO_EVENTCODE_TIMESYNC) rbGgAhead = e->u.timesync.frames_ahead;
+    if (e->code == GGPO_EVENTCODE_TIMESYNC) { rbGgAhead = e->u.timesync.frames_ahead; npTsEvents++; npTsAsked += (unsigned)(rbGgAhead > 0 ? rbGgAhead : 0); }
     if (e->code == GGPO_EVENTCODE_DISCONNECTED_FROM_PEER) rbGgLost = 1;
     if (c >= 0 && c < 8 && c != 5 && !(c == 1 && e->u.synchronizing.count > 1)) { char b[96]; wsprintfA(b, "rollback: GGPO event: %s", nm[c]); lgraw(b); }
     return true;
@@ -2012,6 +2026,18 @@ static unsigned npBarSeq_fwd(void) { return npBarSeq; }
 static unsigned npCsFrame, npCsVal, npCsRing[64], npCsRingF[64], npDesync, npStallTicks, npVirt;
 static HWND gameWnd;
 static unsigned npPingPeerStamp, npPingPeerAt; static int npPingHave, npPingMs = -1;
+/* v1.0.5: automatic input delay ([Netplay] AutoDelay=1 on the host). Once the two PCs are connected and the game runs at
+ * speed, the host turns the measured ping into an input delay (and a rollback delay); both travel in every packet's role
+ * field and the joiner uses them, so the two PCs never run different delays. Chosen once per connection.
+ * The measurement is taken over windows of 64 replies. While the game loads, frames are long and every reply looks slow, so
+ * a window only counts when most of its replies are close to its best one; replies far above the best (a hitch) are left out. */
+static int npAutoDone, npPeerAuto, npAutoWins; static unsigned npPingN; static unsigned short npPw[64]; static int npPwN;
+/* [Netplay] AutoDelayAdapt=1 (host): the measurement goes on after the first choice. When three steady windows in a row
+ * call for other delays, the host announces them (npWantD / npWantR travel in the role field) and both PCs take them where
+ * it cannot be felt: the rollback delay between rounds, the input delay at the next round start (at once in the menus
+ * before the first round, and at once when rounds use rollback, because that delay then only acts outside rounds). */
+static int npWantD, npWantR = -1, npCandD, npCandR, npCandRun;
+static void np_auto_window(void); static void np_delay_take(int roundStart);
 static char npPeerName[16]; static void np_names_set(void); static void np_hook_names(void);
 static DWORD npSeed, npLastSend, npLastRecv; static int npPrevGate;
 /* v59: parked deaths are timed in simulation frames during a rollback phase (the frame being simulated, replays included), so both PCs
@@ -2090,7 +2116,8 @@ static void np_send(void) {
     NpPkt p; memset(&p, 0, sizeof p); p.magic = NP_MAGIC; p.cur = npCur; p.top = npLocTop;
     unsigned n = npLocTop < 16 ? npLocTop : 16; p.n = n;
     for (unsigned i = 0; i < n; i++) p.in[i] = npLoc[(npLocTop - n + 1 + i) % NP_RING];
-    p.barSeq = npBarSeq; p.barFrame = npBarFrame; p.csFrame = npCsFrame; p.cs = npCsVal; p.seed = npSeed; p.id = npId; p.role = (unsigned)cfgNet | (cfgNetRb ? 0x100u : 0) | ((unsigned)(cfgNetRbDelay & 15) << 12);   /* v1.0.3: the rollback setting travels with every packet */
+    p.barSeq = npBarSeq; p.barFrame = npBarFrame; p.csFrame = npCsFrame; p.cs = npCsVal; p.seed = npSeed; p.id = npId; { int ar = cfgNet == 1 && npWantR >= 0 ? npWantR : cfgNetRbDelay, ad = cfgNet == 1 && npWantD > 0 ? npWantD : cfgNetDelay;   /* the host announces what it wants; that is what it uses, or will from the next round */
+      p.role = (unsigned)cfgNet | (cfgNetRb ? 0x100u : 0) | ((unsigned)(ar & 15) << 12) | (cfgNetAuto && npAutoDone ? 0x200u : 0) | ((unsigned)(ad > 15 ? 15 : ad) << 16); }   /* v1.0.3: the rollback setting travels with every packet */
     memcpy(p.name, cfgNetName, 16);
     /* v1.0.3: ping for the on-screen line. The name is at most 12 characters, so its last three bytes are free: my clock
      * (4 ms units, 8 bits), the other PC's last clock value plus the time I held it, and a marker. Display only. */
@@ -2150,7 +2177,10 @@ static void np_pump(void) {
             int hrb = (p.role >> 8) & 1, hd = (int)((p.role >> 12) & 15);
             if (hrb != cfgNetRb || (hrb && hd != cfgNetRbDelay)) { char b[160];
                 wsprintfA(b, "netplay: using the host's setting - rollback %s%s (this PC was set to rollback %s)", hrb ? "on, input delay " : "off", hrb ? (hd == 0 ? "0" : hd == 1 ? "1" : hd == 2 ? "2" : hd == 3 ? "3" : "4+") : "", cfgNetRb ? "on" : "off"); lgraw(b);
-                cfgNetRb = hrb; if (hrb) { cfgNetRbDelay = hd; static int hooked; if (!hooked && !npDecHooked) { hooked = 1; np_hook_decisions(); } } } }
+                cfgNetRb = hrb; if (hrb) { cfgNetRbDelay = hd; static int hooked; if (!hooked && !npDecHooked) { hooked = 1; np_hook_decisions(); } } }
+            { int hl = (int)((p.role >> 16) & 15);   /* v1.0.5: the host's input delay too (0 = an older host that does not send it) */
+              npPeerAuto = (p.role >> 9) & 1;
+              if (hl) { npWantD = hl; np_delay_take(0); } } }
         if (!cfgNetEcho && (p.role & 0xff) == (unsigned)cfgNet) { static int w; if (!w) { w = 1; lgraw(cfgNet == 1 ? "netplay: the other PC is also set to host - set one of them to Mode=join" : "netplay: the other PC is also set to join - set one of them to Mode=host"); } continue; }
         if (cfgNet == 1 && !npHavePeer) { npPeer = from; npHavePeer = 1; }
         if (npAuto && !npConn) { npPeer = from; npAuto = 0; }
@@ -2160,8 +2190,11 @@ static void np_pump(void) {
         npLastRecv = GetTickCount();
         if ((unsigned char)p.name[15] == 0xA5 || (unsigned char)p.name[15] == 0x5A) { DWORD now4 = GetTickCount() / 4;
             npPingPeerStamp = (unsigned char)p.name[13]; npPingPeerAt = now4; npPingHave = 1;
-            if ((unsigned char)p.name[15] == 0xA5) { unsigned rtt = ((now4 - (unsigned char)p.name[14]) & 0xff) * 4; if (rtt > 1000) rtt = 1000;
-                npPingMs = npPingMs < 0 ? (int)rtt : (npPingMs * 7 + (int)rtt + 4) / 8; } }
+            if ((unsigned char)p.name[15] == 0xA5) { unsigned rtt = ((now4 - (unsigned char)p.name[14]) & 0xff) * 4 + (unsigned)cfgNetPingAdd; if (rtt > 1000) rtt = 1000;
+                npPingMs = npPingMs < 0 ? (int)rtt : (npPingMs * 7 + (int)rtt + 4) / 8;
+                npPingN++;
+                if (cfgNetPingStep && npPingN > (unsigned)cfgNetPingStepAt) { rtt += (unsigned)cfgNetPingStep; if (rtt > 1000) rtt = 1000; }
+                if (cfgNet == 1 && cfgNetAuto && (!npAutoDone || cfgNetAdapt) && !cfgNetEcho) { npPw[npPwN++] = (unsigned short)rtt; if (npPwN == 64) { np_auto_window(); npPwN = 0; } } } }
         if (!npPeerName[0] && p.name[0]) { char raw[17]; memcpy(raw, p.name, 16); raw[16] = 0; np_name_clean(npPeerName, raw); if (npPeerName[0]) { char b[80]; wsprintfA(b, "netplay: the other player is %s", npPeerName); lgraw(b); } np_names_set(); }
         if (p.exitSeq > npPeerExitSeq) { npPeerExitSeq = p.exitSeq; npPeerExitFrame = p.exitFrame; }
         if (p.doneSeq > npPeerDoneSeq) { npPeerDoneSeq = p.doneSeq; npPeerDoneSum = p.doneSum; }
@@ -2176,6 +2209,32 @@ static void np_pump(void) {
         if (p.csFrame & 0x40000000u) { npPeerTagK = p.csFrame; npPeerTag = p.cs; }   /* round-start team tag, see np_team_tag */
         else if (p.csFrame) { unsigned s = (p.csFrame / 32) % 64; if (npCsRingF[s] == p.csFrame && npCsRing[s] != p.cs) { npDesync++; if (npDesync <= 10) { char b[120]; wsprintfA(b, "netplay: DESYNC at frame %u (mine %08x, theirs %08x)", p.csFrame, npCsRing[s], p.cs); lgraw(b); } } }
     }
+}
+static void np_delay_take(int roundStart) {   /* both PCs: start using the delays the host announced, at a moment it cannot be felt */
+    if (npGg || (npBarWait && !roundStart)) return;
+    if (cfgNet == 1 && npWantR >= 0 && cfgNetRb && npWantR != cfgNetRbDelay) { char b[120]; wsprintfA(b, "netplay: rollback delay %d from the next round (was %d)", npWantR, cfgNetRbDelay); lgraw(b); cfgNetRbDelay = npWantR; }
+    if (npWantD > 0 && npWantD != cfgNetDelay && (roundStart || npRoundNo == 0 || cfgNetRb)) {
+        char b[140]; wsprintfA(b, cfgNet == 1 ? "netplay: input delay %d frames now in use (was %d)" : "netplay: using the host's input delay - %d frames (this PC was set to %d)", npWantD, cfgNetDelay); lgraw(b); cfgNetDelay = npWantD; }
+}
+static void np_auto_window(void) {
+    unsigned mn = 0xffff, sum = 0, near = 0, used = 0; int ping, d, r, steady;
+    for (int i = 0; i < 64; i++) if (npPw[i] < mn) mn = npPw[i];
+    for (int i = 0; i < 64; i++) { if (npPw[i] <= mn + 34) near++; if (npPw[i] <= mn + 100) { sum += npPw[i]; used++; } }
+    npAutoWins++; steady = near * 100 >= 60 * 64;
+    ping = (int)(sum / (used ? used : 1));
+    d = (ping / 2 + 4 + 16) / 17 + 1; if (d < 2) d = 2; if (d > 8) d = 8;                       /* delay mode: half the ping plus a margin, in frames */
+    r = ping < 30 ? 1 : ping < 80 ? 2 : ping < 130 ? 3 : 4;                                     /* rollback: a small fixed delay, rollback covers the rest */
+    if (npAutoDone) {                                                                           /* AutoDelayAdapt: watch for a lasting change */
+        if (steady) { if (d == npWantD && r == npWantR) npCandRun = 0;
+            else if (d == npCandD && r == npCandR) { if (++npCandRun >= 3) { char b[200];
+                    wsprintfA(b, "netplay: automatic delay - ping is now %d ms (best %u): input delay %d frames (was %d)%s", ping, mn, d, npWantD, cfgNetRb ? (r == 1 ? ", rollback delay 1" : r == 2 ? ", rollback delay 2" : r == 3 ? ", rollback delay 3" : ", rollback delay 4") : ""); lgraw(b);
+                    npWantD = d; npWantR = r; npCandRun = 0; } }
+            else { npCandD = d; npCandR = r; npCandRun = 1; } }
+        np_delay_take(0); return; }
+    if (npAutoWins < 2 || (!steady && npAutoWins < 24) || npGg || npBarWait) return;             /* not yet: loading, or in the middle of a line-up */
+    { char b[200]; wsprintfA(b, "netplay: automatic delay - ping %d ms (best %u, measured in window %d%s), input delay %d frames (was %d)%s", ping, mn, npAutoWins, steady ? "" : ", never steady", d, cfgNetDelay,
+                             cfgNetRb ? (r == 1 ? ", rollback delay 1" : r == 2 ? ", rollback delay 2" : r == 3 ? ", rollback delay 3" : ", rollback delay 4") : ""); lgraw(b); }
+    npWantD = d; npWantR = r; npAutoDone = 1; np_delay_take(0);
 }
 static unsigned np_state_sum(void) {
     unsigned h = *(volatile unsigned *)0x283de34;      /* round timer */
@@ -2278,7 +2337,7 @@ static void np_gg_begin(void) {
     la_begin();
     np_trace_reset(); npAddedF = ~0u; npDecF = 0; npDecWaits = 0; memset(npDg, 0, sizeof npDg); npGranted = 0; npGrantF = 0; npFrameConfirmed = 0; npGateOn = 1;
     { typedef BOOL (WINAPI *SE_t)(const char *, const char *); SE_t se = (SE_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetEnvironmentVariableA"); char dl[16]; wsprintfA(dl, "%d", cfgNetLat); if (se) se("ggpo.network.delay", cfgNetLat > 0 ? dl : 0); }
-    ggpo_bind_addr = 0; ggpo_last_confirmed = -1; rbGgRunning = 0; rbGgAhead = 0; rbGgLost = 0; npGgF = 0;
+    ggpo_bind_addr = 0; ggpo_last_confirmed = -1; rbGgRunning = 0; rbGgAhead = 0; rbGgLost = 0; npGgF = 0; npHolding = 0; npHoldF = 0; npTsEvents = npTsAsked = npTsHeld = 0;
     GGPOErrorCode r = ggpo_start_session(&rbGg, &cb, "kof13climax", 2, sizeof(DWORD), (unsigned short)(cfgNetLocal + 1));
     if (r != GGPO_OK) { rbGg = 0; char b[96]; wsprintfA(b, "netplay: could not start the rollback session (%d) - back to local play", r); lgraw(b); npDead = 1; return; }
     for (int p = 0; p < 2; p++) {
@@ -2296,6 +2355,7 @@ static void np_gg_begin(void) {
 static int np_round_bad(void) { return npDoneSum != npPeerDoneSum; }
 static void np_gg_end(int gate) {
     np_pace_report(npBarSeq);
+    { char b[160]; wsprintfA(b, "time sync: round %u - asked %u times to give back %u frames, gave back %u", npRoundNo, npTsEvents, npTsAsked, npTsHeld); lgraw(b); }
     { char b[520]; wsprintfA(b, "secure channel: %u packets verified, dropped %u bad tag, %u replayed, %u stale, %u wrong length, %u after decryption; receiver guards used %u times; test: %u lost on purpose (lockstep), %u (rollback), %u attack packets sent",
         npSec.nDataOk, npSec.nBadTag, npSec.nReplay, npSec.nStale, npSec.nBadLen, npSecDrop, spk_ggpo_guard_hits,
 #ifdef SPK_TEST
@@ -2337,7 +2397,12 @@ static void np_gg_tick(void *app, int gate) {
         if (npGgF > npExitFrame) { np_gg_abort("netplay: ran past the agreed end of the rollback phase - back to local play"); return; }
         npGg = 2; np_park_hold(); return;
     }
-    if (rbGgAhead > 0) { rbGgAhead--; np_park_hold(); rbGgStall++; Sleep(1); return; }   /* we are ahead of the other PC: let it catch up */
+    if (rbGgAhead > 0 && !npFixTs) { rbGgAhead--; np_park_hold(); rbGgStall++; Sleep(1); return; }   /* the old way (test builds can switch back to it to compare) */
+    if (npHolding) {                                                                              /* giving one frame back: wait a frame's worth of time */
+        if (qtick() - npHoldT0 < npQFreq / 60) { np_park_hold(); rbGgStall++; Sleep(1); return; }
+        npHolding = 0; npHoldF = npGgF; npTsHeld++; fpsShift++; if (rbGgAhead > 0) rbGgAhead--; }
+    else if (rbGgAhead > 0) { unsigned gap = rbGgAhead >= 6 ? 3 : rbGgAhead >= 3 ? 6 : 12;         /* far ahead: catch up sooner; a little ahead: hardly visible */
+        if (npGgF - npHoldF >= gap) { npHolding = 1; npHoldT0 = qtick(); np_park_hold(); rbGgStall++; Sleep(1); return; } }
     DWORD raw = (rbNode && oButtons) ? oButtons(rbNode, 0) : 0;
     { static DWORD lastRaw; static int shown; if (raw != lastRaw && shown < 24) { shown++; char b[64]; wsprintfA(b, "netplay: my buttons now %08x", raw); lgraw(b); } lastRaw = raw; }
     if (cfgNetScript) raw = np_script(cfgNetScript, cfgNet, npGgF);   /* debug: P1 neutral, P2 taps the masked button every 2 s */
@@ -2360,6 +2425,7 @@ static void np_gg_tick(void *app, int gate) {
     ggpo_advance_frame(rbGg);
     { unsigned t = qtick() - ttick0, d = rbGgAdv - adv0; npTTick += t; npNTick++; if (t > npTTickMax) npTTickMax = t; if (rbGgLoads != loads0) npDepthHist[d > 16 ? 16 : d ? d : 1]++; }
     npGgF++; np_pace_tick();
+    if (cfgNetHitchMs > 0 && npGgF % 900 == 450) Sleep((DWORD)cfgNetHitchMs);   /* test build: this copy hangs for a moment every 15 seconds, like a PC with a background hiccup */
     if ((npGgF % 300) == 0 && luaHooked) { static unsigned la, lf, lg; char b[200]; wsprintfA(b, "lua: live %u KB in %u blocks (peak %u KB, biggest block %u KB); last 300 frames: %u allocs, %u frees, %u resizes", luaLive >> 10, luaBlocks, luaPeak >> 10, luaBigBlk >> 10, luaAllocs - la, luaFrees - lf, luaGrows - lg); lgraw(b); la = luaAllocs; lf = luaFrees; lg = luaGrows; }
     if ((npGgF % 600) == 0) { char b[160]; wsprintfA(b, "netplay: rollback frame %u, rollbacks %u, replayed frames %u, waits %u", npGgF, rbGgLoads, rbGgAdv, rbGgStall); lgraw(b); }
 }
@@ -2520,7 +2586,7 @@ static int np_frame(void *app, int gate) {
                     np_status("teams"); npDead = 1; return 0; }
                 if (npCur >= target) { npBarWait = 0;
                     np_reseed(npSeed ^ (npBarSeq * 0x9e3779b9u));
-                    char b[120]; wsprintfA(b, "netplay: round start %u lined up at frame %u (I arrived at %u, other PC at %u)", npRoundNo, npCur, npBarFrame, npPeerBarFrame); lgraw(b); np_hist_clear(); if (cfgNetRb) np_gg_begin(); break; }
+                    char b[120]; wsprintfA(b, "netplay: round start %u lined up at frame %u (I arrived at %u, other PC at %u)", npRoundNo, npCur, npBarFrame, npPeerBarFrame); lgraw(b); np_hist_clear(); np_delay_take(1); if (cfgNetRb) np_gg_begin(); break; }
                 if (npRemTop >= npCur + 1) { npCur++; npVirt++; while (npLocTop < npCur + 1 + (unsigned)cfgNetDelay) { npLocTop++; npLoc[npLocTop % NP_RING] = 0; } np_send(); continue; }
             } else if (npPeerCur > npCur && npRemTop >= npCur + 1) { npCur++; npVirt++; while (npLocTop < npCur + 1 + (unsigned)cfgNetDelay) { npLocTop++; npLoc[npLocTop % NP_RING] = 0; } np_send(); continue; }
             if (GetTickCount() - npBarT0 > 20000) { lgraw(npBarKind ? "netplay: select-screen line-up timed out - continuing without it" : "netplay: round-start line-up timed out - continuing without it"); npBarWait = 0; break; }
@@ -3156,7 +3222,7 @@ static void net_hud_draw(void *dev, Clear_t clr, int u) {
     if (!t[0] || now - tText >= 500) { int o = 0; tText = now;                     /* numbers change twice a second: readable, and cheap */
         if (npPingMs >= 0) o += wsprintfA(t + o, "%dms", npPingMs); else o += wsprintfA(t + o, "--ms");
         if (!cfgNetRb) o += wsprintfA(t + o, "    RF:Off"); else o += wsprintfA(t + o, "    RF:%u", npGg ? (depth > 99 ? 99 : depth) : 0);
-        o += wsprintfA(t + o, "    Delay:%dF", npGg ? cfgNetRbDelay : cfgNetDelay);
+        o += wsprintfA(t + o, "    Delay:%dF%s", npGg ? cfgNetRbDelay : cfgNetDelay, (cfgNet == 1 ? cfgNetAuto && npAutoDone : npPeerAuto) ? " (auto)" : "");
         if (npDesync) o += wsprintfA(t + o, "    Desync:%u", npDesync > 999 ? 999 : npDesync); else o += wsprintfA(t + o, "    Sync:OK"); }
     int px = cfgRH * 21 / 720; if (px < 13) px = 13; if (px > 56) px = 56;
     int red = npDesync != 0;
@@ -3221,7 +3287,7 @@ static void fps_limit(void) {
     if (!qpc) return;
     unsigned f32 = (unsigned)freq; long long now, step = (long long)(f32 / (unsigned)cfgFpsLimit), far = (long long)(f32 / 15u), ms2 = (long long)(f32 / 500u); qpc(&now);
     if (!next || now - next > far) next = now;          /* first frame, or we fell far behind: start over */
-    next += step;
+    next += step; if (fpsShift > 0) { next += step * fpsShift; fpsShift = 0; if (next > now + 2 * step) next = now + step; }
     if (next > now) { if (!said && frames > 300) { said = 1; lgraw("fps limit: this screen is faster than 60 Hz - holding the game to 60"); }
         for (;;) { qpc(&now); long long left = next - now; if (left <= 0) break; if (left > ms2) Sleep(1); } }
 }
@@ -3379,13 +3445,46 @@ static void apply_native_res(void) {
     char b[120]; wsprintfA(b, "hires: game screen setup set to %dx%d (%d/4 patched, flash-native %d/6)", cfgRW, cfgRH, n, t); lgraw(b);
 }
 
+/* ---------- v1.0.5: log folder ----------
+ * spicekof2x.log is started fresh every time the game starts. Before that happens, the log of the previous run is moved
+ * to logs\spicekof2x_<date>_<time>.log (the time it was last written), so a match that went wrong can still be looked at
+ * after the game was started again. The 30 newest are kept. Only files this code names itself are ever deleted. */
+typedef struct { DWORD attr; DWORD ct[2], at[2], wt[2]; DWORD sizeHi, sizeLo, r0, r1; char name[260]; char alt[14]; WORD pad; } LogFind;
+typedef struct { WORD y, mo, dow, d, h, mi, s, ms; } LogTime;
+IMPORT HANDLE WINAPI FindFirstFileA(const char *, LogFind *); IMPORT BOOL WINAPI FindNextFileA(HANDLE, LogFind *); IMPORT BOOL WINAPI FindClose(HANDLE);
+IMPORT BOOL WINAPI FileTimeToLocalFileTime(const DWORD *, DWORD *); IMPORT BOOL WINAPI FileTimeToSystemTime(const DWORD *, LogTime *);
+IMPORT BOOL WINAPI CreateDirectoryA(const char *, void *); IMPORT BOOL WINAPI MoveFileExA(const char *, const char *, DWORD); IMPORT BOOL WINAPI DeleteFileA(const char *);
+static void log_archive(void) {
+    static LogFind fd; LogTime st; DWORD lt[2]; char dir[300], stem[40], dst[400], pat[340]; int i, slash = 0, dot = 0, n = 0;
+    HANDLE f = FindFirstFileA(logpath, &fd); if (f == (HANDLE)-1) return; FindClose(f);
+    if (!fd.sizeLo && !fd.sizeHi) return;                                             /* nothing was written last time */
+    for (i = 0; logpath[i]; i++) { if (logpath[i] == '\\') slash = i; if (logpath[i] == '.') dot = i; }
+    if (dot <= slash || dot - slash - 1 >= (int)sizeof stem) return;
+    for (i = 0; i <= slash; i++) dir[i] = logpath[i]; dir[i] = 0;
+    for (i = 0; i < dot - slash - 1; i++) stem[i] = logpath[slash + 1 + i]; stem[i] = 0;
+    if (!FileTimeToLocalFileTime(fd.wt, lt) || !FileTimeToSystemTime(lt, &st)) return;
+    wsprintfA(dst, "%slogs", dir); CreateDirectoryA(dst, 0);
+    wsprintfA(dst, "%slogs\\%s_%04u-%02u-%02u_%02u-%02u-%02u.log", dir, stem, st.y, st.mo, st.d, st.h, st.mi, st.s);
+    if (!MoveFileExA(logpath, dst, 1 /*replace*/)) return;                            /* could not be moved: it is simply overwritten as before */
+    /* keep the 30 newest of this profile: the names sort by time, so the smallest name is the oldest */
+    wsprintfA(pat, "%slogs\\%s_20??-??-??_??-??-??.log", dir, stem);
+    for (int pass = 0; pass < 40; pass++) { char oldest[260]; oldest[0] = 0; n = 0;
+        f = FindFirstFileA(pat, &fd); if (f == (HANDLE)-1) break;
+        do { int k = 0, less = 0; n++; if (!oldest[0]) less = 1; else { while (fd.name[k] && fd.name[k] == oldest[k]) k++; less = (unsigned char)fd.name[k] < (unsigned char)oldest[k]; }
+             if (less) { for (k = 0; k < 259 && fd.name[k]; k++) oldest[k] = fd.name[k]; oldest[k] = 0; } } while (FindNextFileA(f, &fd));
+        FindClose(f);
+        if (n <= 30 || !oldest[0]) break;
+        wsprintfA(dst, "%slogs\\%s", dir, oldest); if (!DeleteFileA(dst)) break; }
+}
+
 BOOL WINAPI _DllMainCRTStartup(HMODULE h, DWORD reason, void *r) {
     if (reason == 0 && !r) { /* FreeLibrary only */ } else if (reason == 0) kof_die();   /* process exit: skip the rest of the teardown */
     if (reason == 1) {
         init_paths();
+        log_archive();
         { HANDLE h = CreateFileA(logpath, 0x40000000, 3, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0); if (h != (HANDLE)-1) CloseHandle(h); }
         SetProcessDPIAware();
-        lgraw("---- spicekof2x v1.0.4 (protocol 3, KOF XIII Climax) ----");
+        lgraw("---- spicekof2x v1.0.5 (protocol 3, KOF XIII Climax) ----");
         trace_hooks();
         hook_d3dx_iat();
         if (cfgProbe) probe_hooks();

@@ -1,0 +1,10 @@
+LIBRARY kernel32.dll
+EXPORTS
+FindFirstFileA@8
+FindNextFileA@8
+FindClose@4
+FileTimeToLocalFileTime@8
+FileTimeToSystemTime@8
+CreateDirectoryA@8
+MoveFileExA@12
+DeleteFileA@4
