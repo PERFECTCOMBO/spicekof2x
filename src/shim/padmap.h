@@ -13,8 +13,10 @@ typedef struct {
     DWORD dwSize, dwFlags, dwXpos, dwYpos, dwZpos, dwRpos, dwUpos, dwVpos;
     DWORD dwButtons, dwButtonNumber, dwPOV, dwReserved1, dwReserved2;
 } JOYINFOEX_;
+#ifndef PADMAP_NO_IMPORTS   /* the launcher loads these from the system folder itself (see dll_lockdown) */
 IMPORT UINT WINAPI joyGetPosEx(UINT, JOYINFOEX_ *);
 IMPORT UINT WINAPI joyGetNumDevs(void);
+#endif
 
 #define NACT 16
 #define NBASE 10   /* the arcade inputs; 10..15 are shortcut buttons that press several of A B C D together */

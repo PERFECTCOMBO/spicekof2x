@@ -6,3 +6,8 @@ SetBkColor@8
 TextOutA@20
 SetTextColor@8
 GetTextExtentPoint32A@16
+CreateCompatibleDC@4
+CreateDIBSection@24
+CreateFontA@56
+DeleteObject@4
+DeleteDC@4
