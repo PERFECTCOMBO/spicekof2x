@@ -92,6 +92,14 @@ static UINT (WINAPI *p_joyGetNumDevs)(void);
  * (kernel32, user32, gdi32, shell32) are "known DLLs", which Windows always takes from its own folder; winmm is not one of
  * those, so its functions are loaded here as well instead of being imported. */
 IMPORT HMODULE WINAPI LoadLibraryExA(const char *, HANDLE, DWORD);
+/* v1.0.4: Windows functions come from the import table like in any ordinary program (SIMP = the import-table slot of a
+ * function). dyn() is left for the two functions that do not exist on older Windows. */
+/* The load configuration Windows reads before it resolves the import table. Its DependentLoadFlags = 0x800
+ * (LOAD_LIBRARY_SEARCH_SYSTEM32): every DLL in the import table is taken from the Windows system folder, never from the
+ * folder the launcher sits in. (Programs built with the usual runtime get this structure from it; this one has none.) */
+const struct { DWORD Size, TimeDateStamp; WORD Major, Minor; DWORD GlobalFlagsClear, GlobalFlagsSet, CsTimeout, DeCommitBlock, DeCommitTotal, LockPrefixTable, MaxAlloc, VmThreshold, HeapFlags, AffinityMask;
+               WORD CSDVersion, DependentLoadFlags; DWORD EditList, SecurityCookie, SEHandlerTable, SEHandlerCount; } _load_config_used = { 72, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x800, 0, 0, 0, 0 };
+#define SIMP(n) ({ extern void *_imp__##n; _imp__##n; })
 static void *dyn(const char *dll, const char *fn) { HMODULE m = LoadLibraryExA(dll, 0, 0x800); return m ? GetProcAddress(m, fn) : 0; }
 static HMODULE secb_loadsys(const char *n) { return LoadLibraryExA(n, 0, 0x800); }
 #define SECB_LOADSYS secb_loadsys
@@ -106,8 +114,8 @@ static void dll_lockdown(void) {
     BOOL (WINAPI *sdd)(DWORD) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetDefaultDllDirectories");
     BOOL (WINAPI *sd)(const char *) = (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetDllDirectoryA");
     if (sdd) sdd(0x800); if (sd) sd("");
-    joyGetDevCapsA = dyn("winmm.dll", "joyGetDevCapsA"); timeBeginPeriod = dyn("winmm.dll", "timeBeginPeriod");
-    p_joyGetPosEx = dyn("winmm.dll", "joyGetPosEx"); p_joyGetNumDevs = dyn("winmm.dll", "joyGetNumDevs");
+    joyGetDevCapsA = SIMP(joyGetDevCapsA); timeBeginPeriod = SIMP(timeBeginPeriod);
+    p_joyGetPosEx = SIMP(joyGetPosEx); p_joyGetNumDevs = SIMP(joyGetNumDevs);
     if (!joyGetDevCapsA) joyGetDevCapsA = joy_none3; if (!timeBeginPeriod) timeBeginPeriod = time_none; if (!p_joyGetPosEx) p_joyGetPosEx = joy_none2; if (!p_joyGetNumDevs) p_joyGetNumDevs = joy_none0;
 }
 
@@ -139,23 +147,22 @@ static int (WINAPI *gpLine)(void *, void *, float, float, float, float);
 static int (WINAPI *gpSetClipI)(void *, int, int, int, int, int); static int (WINAPI *gpResetClip)(void *);
 static int gpOK;
 static void load_apis(void) {
-    pTextOutW = dyn("gdi32.dll", "TextOutW"); pGetTextExtentPoint32W = dyn("gdi32.dll", "GetTextExtentPoint32W");
-    pGetTextFaceA = dyn("gdi32.dll", "GetTextFaceA"); pIntersectClipRect = dyn("gdi32.dll", "IntersectClipRect"); pSelectClipRgn = dyn("gdi32.dll", "SelectClipRgn");
-    pDrawTextA = dyn("user32.dll", "DrawTextA");
-    pOpenClipboard = dyn("user32.dll", "OpenClipboard"); pCloseClipboard = dyn("user32.dll", "CloseClipboard"); pEmptyClipboard = dyn("user32.dll", "EmptyClipboard");
-    pGetClipboardData = dyn("user32.dll", "GetClipboardData"); pSetClipboardData = dyn("user32.dll", "SetClipboardData");
-    pGlobalAlloc = dyn("kernel32.dll", "GlobalAlloc"); pGlobalLock = dyn("kernel32.dll", "GlobalLock"); pGlobalUnlock = dyn("kernel32.dll", "GlobalUnlock");
-    pSetCurrentDirectoryA = dyn("kernel32.dll", "SetCurrentDirectoryA");
-    pGetKeyState = dyn("user32.dll", "GetKeyState"); pGetDpiForWindow = dyn("user32.dll", "GetDpiForWindow");
-    pDwmSetWindowAttribute = dyn("dwmapi.dll", "DwmSetWindowAttribute");
-    pRegGetValueA = dyn("advapi32.dll", "RegGetValueA");
-    const char *G = "gdiplus.dll";
-    gpStartup = dyn(G, "GdiplusStartup"); gpFromHDC = dyn(G, "GdipCreateFromHDC"); gpDelG = dyn(G, "GdipDeleteGraphics");
-    gpSmooth = dyn(G, "GdipSetSmoothingMode"); gpPixOff = dyn(G, "GdipSetPixelOffsetMode");
-    gpBrush = dyn(G, "GdipCreateSolidFill"); gpDelBrush = dyn(G, "GdipDeleteBrush"); gpPen = dyn(G, "GdipCreatePen1"); gpDelPen = dyn(G, "GdipDeletePen");
-    gpPath = dyn(G, "GdipCreatePath"); gpDelPath = dyn(G, "GdipDeletePath"); gpArc = dyn(G, "GdipAddPathArc"); gpClose = dyn(G, "GdipClosePathFigure");
-    gpFillPath = dyn(G, "GdipFillPath"); gpDrawPath = dyn(G, "GdipDrawPath"); gpFillEllipse = dyn(G, "GdipFillEllipse"); gpLine = dyn(G, "GdipDrawLine");
-    gpSetClipI = dyn(G, "GdipSetClipRectI"); gpResetClip = dyn(G, "GdipResetClip");
+    pTextOutW = SIMP(TextOutW); pGetTextExtentPoint32W = SIMP(GetTextExtentPoint32W);
+    pGetTextFaceA = SIMP(GetTextFaceA); pIntersectClipRect = SIMP(IntersectClipRect); pSelectClipRgn = SIMP(SelectClipRgn);
+    pDrawTextA = SIMP(DrawTextA);
+    pOpenClipboard = SIMP(OpenClipboard); pCloseClipboard = SIMP(CloseClipboard); pEmptyClipboard = SIMP(EmptyClipboard);
+    pGetClipboardData = SIMP(GetClipboardData); pSetClipboardData = SIMP(SetClipboardData);
+    pGlobalAlloc = SIMP(GlobalAlloc); pGlobalLock = SIMP(GlobalLock); pGlobalUnlock = SIMP(GlobalUnlock);
+    pSetCurrentDirectoryA = SIMP(SetCurrentDirectoryA);
+    pGetKeyState = SIMP(GetKeyState); pGetDpiForWindow = dyn("user32.dll", "GetDpiForWindow");
+    pDwmSetWindowAttribute = SIMP(DwmSetWindowAttribute);
+    pRegGetValueA = SIMP(RegGetValueA);
+    gpStartup = SIMP(GdiplusStartup); gpFromHDC = SIMP(GdipCreateFromHDC); gpDelG = SIMP(GdipDeleteGraphics);
+    gpSmooth = SIMP(GdipSetSmoothingMode); gpPixOff = SIMP(GdipSetPixelOffsetMode);
+    gpBrush = SIMP(GdipCreateSolidFill); gpDelBrush = SIMP(GdipDeleteBrush); gpPen = SIMP(GdipCreatePen1); gpDelPen = SIMP(GdipDeletePen);
+    gpPath = SIMP(GdipCreatePath); gpDelPath = SIMP(GdipDeletePath); gpArc = SIMP(GdipAddPathArc); gpClose = SIMP(GdipClosePathFigure);
+    gpFillPath = SIMP(GdipFillPath); gpDrawPath = SIMP(GdipDrawPath); gpFillEllipse = SIMP(GdipFillEllipse); gpLine = SIMP(GdipDrawLine);
+    gpSetClipI = SIMP(GdipSetClipRectI); gpResetClip = SIMP(GdipResetClip);
     if (gpStartup && gpFromHDC && gpDelG && gpSmooth && gpPixOff && gpBrush && gpDelBrush && gpPen && gpDelPen && gpPath && gpDelPath && gpArc && gpClose && gpFillPath && gpDrawPath && gpFillEllipse && gpLine) {
         DWORD tok = 0; DWORD in[4] = {1, 0, 0, 0};
         gpOK = gpStartup(&tok, in, 0) == 0;

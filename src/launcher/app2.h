@@ -111,8 +111,8 @@ static int code_read(const char *s, unsigned char ip[4], unsigned *port) {   /* 
 static int blank(const char *s) { for (; *s; s++) if (*s != ' ') return 0; return 1; }
 static void get_local_ip(void) {
     static int wsa; typedef int (WINAPI *WS_t)(WORD, void *); typedef int (WINAPI *GHN_t)(char *, int); typedef void *(WINAPI *GHB_t)(const char *);
-    if (!wsa) { wsa = 1; WS_t f = (WS_t)dyn("ws2_32.dll", "WSAStartup"); static unsigned char wd[512]; if (f) f(0x202, wd); }
-    GHN_t ghn = (GHN_t)dyn("ws2_32.dll", "gethostname"); GHB_t ghb = (GHB_t)dyn("ws2_32.dll", "gethostbyname");
+    if (!wsa) { wsa = 1; WS_t f = (WS_t)SIMP(WSAStartup); static unsigned char wd[512]; if (f) f(0x202, wd); }
+    GHN_t ghn = (GHN_t)SIMP(gethostname); GHB_t ghb = (GHB_t)SIMP(gethostbyname);
     char name[256]; haveLocal = 0;
     if (!ghn || !ghb || ghn(name, sizeof name) != 0) return;
     unsigned char *he = (unsigned char *)ghb(name); if (!he) return;

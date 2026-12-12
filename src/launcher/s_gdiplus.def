@@ -1,0 +1,21 @@
+LIBRARY gdiplus.dll
+EXPORTS
+GdipAddPathArc
+GdipClosePathFigure
+GdipCreateFromHDC
+GdipCreatePath
+GdipCreatePen1
+GdipCreateSolidFill
+GdipDeleteBrush
+GdipDeleteGraphics
+GdipDeletePath
+GdipDeletePen
+GdipDrawLine
+GdipDrawPath
+GdipFillEllipse
+GdipFillPath
+GdipResetClip
+GdipSetClipRectI
+GdipSetPixelOffsetMode
+GdipSetSmoothingMode
+GdiplusStartup

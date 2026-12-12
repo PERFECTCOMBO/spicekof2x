@@ -1,0 +1,19 @@
+LIBRARY kernel32.dll
+EXPORTS
+CopyFileA
+CreateDirectoryA
+CreateFileA
+CreateThread
+DeleteFileA
+FlushFileBuffers
+GlobalAlloc
+GlobalFree
+GlobalLock
+GlobalUnlock
+MoveFileExA
+ReadFile
+RemoveDirectoryA
+SetCurrentDirectoryA
+SetEnvironmentVariableA
+Sleep
+WriteFile

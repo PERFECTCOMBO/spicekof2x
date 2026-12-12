@@ -166,7 +166,7 @@ static int page_game(int x, int y, int w) {
 static char reportText[160];
 static void send_report(void) {
     enum { LOGMAX = 200000, OUTMAX = 260000 };
-    HANDLE (WINAPI *gf)(HANDLE) = dyn("kernel32.dll", "GlobalFree");
+    HANDLE (WINAPI *gf)(HANDLE) = SIMP(GlobalFree);
     char pth[360], lp[360], head[500]; int k, n = 0, o = 0;
     if (blank(reportText)) { MessageBoxA(hwnd, "Type a short description of the problem first.", "Report a problem", 0x30); return; }
     char *raw = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, 2200000) : 0, *out = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, OUTMAX + 1024) : 0;
@@ -351,9 +351,9 @@ static LRESULT WINAPI wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
  * profile A and profile B (spicekof2x_A.ini / spicekof2x_B.ini, made from spicekof2x.ini when missing), for
  * one-PC netplay tests. No window. */
 static void selftest(void) {
-    BOOL (WINAPI *cp)(const char *, const char *, BOOL) = dyn("kernel32.dll", "CopyFileA");
-    BOOL (WINAPI *se)(const char *, const char *) = dyn("kernel32.dll", "SetEnvironmentVariableA");
-    void (WINAPI *sl)(DWORD) = dyn("kernel32.dll", "Sleep");
+    BOOL (WINAPI *cp)(const char *, const char *, BOOL) = SIMP(CopyFileA);
+    BOOL (WINAPI *se)(const char *, const char *) = SIMP(SetEnvironmentVariableA);
+    void (WINAPI *sl)(DWORD) = SIMP(Sleep);
     char base[340], dst[340], cmd[700];
     if (!cp || !se || !sl) return;
     wsprintfA(base, "%sspicekof2x.ini", gdir);

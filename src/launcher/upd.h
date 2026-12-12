@@ -9,7 +9,7 @@
  * Older or equal versions are never installed. An interrupted update is finished or undone at the next start (upd_recover).
  * The decisions live in upd_core.h (unit tested); this file is the Windows I/O around them. */
 #ifndef SPK_VER
-#define SPK_VER "1.0.3"
+#define SPK_VER "1.0.4"
 #endif
 #define UPD_HOST "github.com"
 #define UPD_PATH "/PERFECTCOMBO/spicekof2x/releases/latest/download/"
@@ -27,15 +27,15 @@ typedef struct { char dir[300], exe[320], src[320]; int abortAt; } UpdCtx;   /* 
 static UpdCtx updCtx;
 
 static int http_get(const char *host, const char *path, char *buf, int cap) {
-    void *(WINAPI *wo)(const WORD *, DWORD, const WORD *, const WORD *, DWORD) = dyn("winhttp.dll", "WinHttpOpen");
-    void *(WINAPI *wc)(void *, const WORD *, WORD, DWORD) = dyn("winhttp.dll", "WinHttpConnect");
-    void *(WINAPI *wr)(void *, const WORD *, const WORD *, const WORD *, const WORD *, const WORD **, DWORD) = dyn("winhttp.dll", "WinHttpOpenRequest");
-    BOOL (WINAPI *ws)(void *, const WORD *, DWORD, void *, DWORD, DWORD, DWORD) = dyn("winhttp.dll", "WinHttpSendRequest");
-    BOOL (WINAPI *wv)(void *, void *) = dyn("winhttp.dll", "WinHttpReceiveResponse");
-    BOOL (WINAPI *wq)(void *, DWORD, const WORD *, void *, DWORD *, DWORD *) = dyn("winhttp.dll", "WinHttpQueryHeaders");
-    BOOL (WINAPI *wd)(void *, void *, DWORD, DWORD *) = dyn("winhttp.dll", "WinHttpReadData");
-    BOOL (WINAPI *wt)(void *, int, int, int, int) = dyn("winhttp.dll", "WinHttpSetTimeouts");
-    BOOL (WINAPI *wx)(void *) = dyn("winhttp.dll", "WinHttpCloseHandle");
+    void *(WINAPI *wo)(const WORD *, DWORD, const WORD *, const WORD *, DWORD) = SIMP(WinHttpOpen);
+    void *(WINAPI *wc)(void *, const WORD *, WORD, DWORD) = SIMP(WinHttpConnect);
+    void *(WINAPI *wr)(void *, const WORD *, const WORD *, const WORD *, const WORD *, const WORD **, DWORD) = SIMP(WinHttpOpenRequest);
+    BOOL (WINAPI *ws)(void *, const WORD *, DWORD, void *, DWORD, DWORD, DWORD) = SIMP(WinHttpSendRequest);
+    BOOL (WINAPI *wv)(void *, void *) = SIMP(WinHttpReceiveResponse);
+    BOOL (WINAPI *wq)(void *, DWORD, const WORD *, void *, DWORD *, DWORD *) = SIMP(WinHttpQueryHeaders);
+    BOOL (WINAPI *wd)(void *, void *, DWORD, DWORD *) = SIMP(WinHttpReadData);
+    BOOL (WINAPI *wt)(void *, int, int, int, int) = SIMP(WinHttpSetTimeouts);
+    BOOL (WINAPI *wx)(void *) = SIMP(WinHttpCloseHandle);
     static const WORD agent[] = {'s','p','i','c','e','k','o','f','2','x',0}, get[] = {'G','E','T',0};
     WORD wh[80], wp[300]; int i, n = -1; DWORD code = 0, sz = 4, got;
     if (!wo || !wc || !wr || !ws || !wv || !wq || !wd || !wx) return -1;
@@ -53,8 +53,8 @@ static int http_get(const char *host, const char *path, char *buf, int cap) {
 /* ---- small file helpers ---- */
 static int upd_exists(const char *p) { return GetFileAttributesA(p) != 0xFFFFFFFFu; }
 static int upd_read(const char *path, char *buf, int cap) {   /* bytes read, -2 missing, -1 error, -3 longer than cap-1 */
-    HANDLE (WINAPI *cf)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE) = dyn("kernel32.dll", "CreateFileA");
-    BOOL (WINAPI *rf)(HANDLE, void *, DWORD, DWORD *, void *) = dyn("kernel32.dll", "ReadFile");
+    HANDLE (WINAPI *cf)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE) = SIMP(CreateFileA);
+    BOOL (WINAPI *rf)(HANDLE, void *, DWORD, DWORD *, void *) = SIMP(ReadFile);
     if (!cf || !rf) return -1;
     HANDLE f = cf(path, 0x80000000u, 1, 0, 3, 0x80, 0); if (f == (HANDLE)-1) return upd_exists(path) ? -1 : -2;
     int n = 0; DWORD got = 0;
@@ -62,15 +62,15 @@ static int upd_read(const char *path, char *buf, int cap) {   /* bytes read, -2 
     CloseHandle(f); return n;
 }
 static int upd_write(const char *path, const void *data, int len) {   /* written through to the disk before it counts */
-    HANDLE (WINAPI *cf)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE) = dyn("kernel32.dll", "CreateFileA");
-    BOOL (WINAPI *wf)(HANDLE, const void *, DWORD, DWORD *, void *) = dyn("kernel32.dll", "WriteFile");
-    BOOL (WINAPI *fl)(HANDLE) = dyn("kernel32.dll", "FlushFileBuffers");
+    HANDLE (WINAPI *cf)(const char *, DWORD, DWORD, void *, DWORD, DWORD, HANDLE) = SIMP(CreateFileA);
+    BOOL (WINAPI *wf)(HANDLE, const void *, DWORD, DWORD *, void *) = SIMP(WriteFile);
+    BOOL (WINAPI *fl)(HANDLE) = SIMP(FlushFileBuffers);
     if (!cf || !wf) return 0;
     HANDLE f = cf(path, 0x40000000u, 0, 0, 2, 0x80 | 0x80000000u /* FILE_FLAG_WRITE_THROUGH */, 0); if (f == (HANDLE)-1) return 0;
     DWORD w = 0; int ok = wf(f, data, (DWORD)len, &w, 0) && w == (DWORD)len; if (ok && fl) fl(f); CloseHandle(f); return ok;
 }
-static int upd_move(const char *from, const char *to) { BOOL (WINAPI *mv)(const char *, const char *, DWORD) = dyn("kernel32.dll", "MoveFileExA"); return mv && mv(from, to, 1 | 8 /* REPLACE_EXISTING | WRITE_THROUGH */); }
-static void upd_del(const char *p) { BOOL (WINAPI *df)(const char *) = dyn("kernel32.dll", "DeleteFileA"); if (df) df(p); }
+static int upd_move(const char *from, const char *to) { BOOL (WINAPI *mv)(const char *, const char *, DWORD) = SIMP(MoveFileExA); return mv && mv(from, to, 1 | 8 /* REPLACE_EXISTING | WRITE_THROUGH */); }
+static void upd_del(const char *p) { BOOL (WINAPI *df)(const char *) = SIMP(DeleteFileA); if (df) df(p); }
 static void upd_hex32(const unsigned char *b, char *out) { static const char hx[] = "0123456789abcdef"; for (int i = 0; i < 32; i++) { out[2 * i] = hx[b[i] >> 4]; out[2 * i + 1] = hx[b[i] & 15]; } out[64] = 0; }
 /* is the file at path exactly the one the manifest describes? */
 static int upd_file_is(const char *path, unsigned size, const unsigned char sha[32], char *buf, int cap) {
@@ -88,7 +88,7 @@ static void upd_paths(const UpdCtx *c, char *stg, char *dll, char *dllNew, char 
     wsprintfA(exeOld, "%sKOF XIII Launcher_old.exe", c->dir); wsprintfA(jrn, "%supdate_staging\\journal.txt", c->dir);
 }
 static void upd_cleanup(const UpdCtx *c) {
-    char stg[340], dll[340], dllNew[360], dllBak[360], exeNew[360], exeOld[360], jrn[360]; BOOL (WINAPI *rd)(const char *) = dyn("kernel32.dll", "RemoveDirectoryA");
+    char stg[340], dll[340], dllNew[360], dllBak[360], exeNew[360], exeOld[360], jrn[360]; BOOL (WINAPI *rd)(const char *) = SIMP(RemoveDirectoryA);
     upd_paths(c, stg, dll, dllNew, dllBak, exeNew, exeOld, jrn);
     upd_del(jrn); upd_del(dllNew); upd_del(exeNew); if (rd) rd(stg);
 }
@@ -102,12 +102,12 @@ static int upd_check_core(const UpdCtx *c, UpdManifest *m) {
 /* download, verify, stage, verify again, swap. 0 = done; otherwise the reason (and nothing, or nothing lasting, was changed).
  * repair: only d3d9.dll is replaced (the launcher already is the manifest's version). */
 static const char *upd_install_core(const UpdCtx *c, const UpdManifest *m, int repair) {
-    BOOL (WINAPI *cp)(const char *, const char *, BOOL) = dyn("kernel32.dll", "CopyFileA");
-    BOOL (WINAPI *md)(const char *, void *) = dyn("kernel32.dll", "CreateDirectoryA");
+    BOOL (WINAPI *cp)(const char *, const char *, BOOL) = SIMP(CopyFileA);
+    BOOL (WINAPI *md)(const char *, void *) = SIMP(CreateDirectoryA);
     static char stg[340], dll[340], dllNew[360], dllBak[360], exeNew[360], exeOld[360], jrn[360], j[900]; char h1[65], h2[65];
     const char *err = 0; int n, e, cap = (int)(m->d3d9Size > m->launcherSize ? m->d3d9Size : m->launcherSize) + 2;
     char *bd = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, (DWORD)cap) : 0, *bl = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, (DWORD)cap) : 0;
-    HANDLE (WINAPI *gf)(HANDLE) = dyn("kernel32.dll", "GlobalFree");
+    HANDLE (WINAPI *gf)(HANDLE) = SIMP(GlobalFree);
     if (!cp || !md || !bd || !bl) { err = "Update could not start. Nothing was changed."; goto out; }
     upd_paths(c, stg, dll, dllNew, dllBak, exeNew, exeOld, jrn);
     /* 1. download; each file must be exactly the size and SHA-256 the signed manifest gives, and a Windows program */
@@ -151,7 +151,7 @@ static int upd_path_eq(const char *p, const char *q) { for (;; p++, q++) { char 
 static int upd_recover_core(const UpdCtx *c) {
     static char stg[340], dll[340], dllNew[360], dllBak[360], exeNew[360], exeOld[360], jrn[360], j[1000], exe[320], old[360]; char v[80];
     unsigned char shaD[32], shaL[32]; unsigned szD = 0, szL = 0; int n, repair = 0, cap = UPD_FILE_MAX + 2, r = 0; char *buf;
-    HANDLE (WINAPI *gf)(HANDLE) = dyn("kernel32.dll", "GlobalFree");
+    HANDLE (WINAPI *gf)(HANDLE) = SIMP(GlobalFree);
     upd_paths(c, stg, dll, dllNew, dllBak, exeNew, exeOld, jrn);
     n = upd_read(jrn, j, sizeof j);
     if (n == -2) { if (upd_exists(stg)) upd_cleanup(c); return 0; }                      /* no journal: stray staged files are just removed */
@@ -193,7 +193,7 @@ static DWORD WINAPI upd_check_thread(void *arg) {
     r = upd_check_core(&updCtx, &updM);
     if (r == UPD_OK) updState = UPD_AVAIL;
     else if (r == UPD_SAME) {   /* this version: make sure the dll next to us is the one that belongs to it */
-        char dll[340]; wsprintfA(dll, "%sd3d9.dll", updCtx.dir); char *b = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, UPD_FILE_MAX + 2) : 0; HANDLE (WINAPI *gf)(HANDLE) = dyn("kernel32.dll", "GlobalFree");
+        char dll[340]; wsprintfA(dll, "%sd3d9.dll", updCtx.dir); char *b = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, UPD_FILE_MAX + 2) : 0; HANDLE (WINAPI *gf)(HANDLE) = SIMP(GlobalFree);
         updState = (b && upd_exists(dll) && !upd_file_is(dll, updM.d3d9Size, updM.d3d9Sha, b, UPD_FILE_MAX + 2)) ? UPD_REPAIR : UPD_NONE; if (b && gf) gf(b); }
     else if (r == -2 || r == UPD_E_NOT_NEWER) updState = UPD_NONE;
     else if (r == -1) upd_fail("Couldn't reach the update page. Check your internet connection.");
@@ -206,7 +206,7 @@ static DWORD WINAPI upd_install_thread(void *arg) {
     InvalidateRect(hwnd, 0, 0); return 0;
 }
 static void upd_spawn(DWORD (WINAPI *fn)(void *), void *arg) {
-    HANDLE (WINAPI *ct)(void *, DWORD, DWORD (WINAPI *)(void *), void *, DWORD, DWORD *) = dyn("kernel32.dll", "CreateThread");
+    HANDLE (WINAPI *ct)(void *, DWORD, DWORD (WINAPI *)(void *), void *, DWORD, DWORD *) = SIMP(CreateThread);
     HANDLE h = ct ? ct(0, 0, fn, arg, 0, 0) : 0; if (h) CloseHandle(h); else upd_fail("Update could not start.");
 }
 static void upd_check(void) { if (updState == UPD_CHECKING || updState == UPD_LOADING || updState == UPD_DONE) return; updState = UPD_CHECKING; upd_spawn(upd_check_thread, 0); }

@@ -8,6 +8,9 @@
  * The includer provides: HMODULE, WINAPI, LoadLibraryExA, LoadLibraryA-free environment, GetProcAddress. */
 #ifndef SECB_CNG_H
 #define SECB_CNG_H
+#ifndef SECB_IMP
+#define SECB_IMP(n) ({ extern void *_imp__##n; _imp__##n; })
+#endif
 
 typedef struct { void *hKey; } SecAead;
 typedef struct { unsigned cbSize, dwInfoVersion; unsigned char *pbNonce; unsigned cbNonce; unsigned char *pbAuthData; unsigned cbAuthData;
@@ -33,15 +36,16 @@ static int cng_init(void) {
         sMode[] = {'C','h','a','i','n','i','n','g','M','o','d','e',0}, sGCM[] = {'C','h','a','i','n','i','n','g','M','o','d','e','G','C','M',0};
     if (cngState) return cngState > 0;
     cngState = -1;
-    HMODULE m = SECB_LOADSYS("bcrypt.dll");   /* from the Windows system folder only */
-    if (!m) return 0;
-    cngOpen = (void *)GetProcAddress(m, "BCryptOpenAlgorithmProvider"); cngSetProp = (void *)GetProcAddress(m, "BCryptSetProperty");
-    cngGenKey = (void *)GetProcAddress(m, "BCryptGenerateSymmetricKey"); cngDestroyKey = (void *)GetProcAddress(m, "BCryptDestroyKey");
-    cngEncrypt = (void *)GetProcAddress(m, "BCryptEncrypt"); cngDecrypt = (void *)GetProcAddress(m, "BCryptDecrypt");
-    cngCreateHash = (void *)GetProcAddress(m, "BCryptCreateHash"); cngHashData = (void *)GetProcAddress(m, "BCryptHashData");
-    cngFinishHash = (void *)GetProcAddress(m, "BCryptFinishHash"); cngDestroyHash = (void *)GetProcAddress(m, "BCryptDestroyHash");
-    cngGenRandom = (void *)GetProcAddress(m, "BCryptGenRandom"); cngImportKeyPair = (void *)GetProcAddress(m, "BCryptImportKeyPair");
-    cngVerifySig = (void *)GetProcAddress(m, "BCryptVerifySignature");
+    /* v1.0.4: bcrypt.dll is an ordinary entry in the import table now (the linker's /dependentloadflag keeps the search
+     * to the Windows system folder). Looking functions up by name at run time is what packed malware does, and virus
+     * scanners scored the files accordingly. */
+    cngOpen = (void *)SECB_IMP(BCryptOpenAlgorithmProvider); cngSetProp = (void *)SECB_IMP(BCryptSetProperty);
+    cngGenKey = (void *)SECB_IMP(BCryptGenerateSymmetricKey); cngDestroyKey = (void *)SECB_IMP(BCryptDestroyKey);
+    cngEncrypt = (void *)SECB_IMP(BCryptEncrypt); cngDecrypt = (void *)SECB_IMP(BCryptDecrypt);
+    cngCreateHash = (void *)SECB_IMP(BCryptCreateHash); cngHashData = (void *)SECB_IMP(BCryptHashData);
+    cngFinishHash = (void *)SECB_IMP(BCryptFinishHash); cngDestroyHash = (void *)SECB_IMP(BCryptDestroyHash);
+    cngGenRandom = (void *)SECB_IMP(BCryptGenRandom); cngImportKeyPair = (void *)SECB_IMP(BCryptImportKeyPair);
+    cngVerifySig = (void *)SECB_IMP(BCryptVerifySignature);
     if (!cngOpen || !cngSetProp || !cngGenKey || !cngDestroyKey || !cngEncrypt || !cngDecrypt || !cngCreateHash || !cngHashData || !cngFinishHash || !cngDestroyHash || !cngGenRandom || !cngImportKeyPair || !cngVerifySig) return 0;
     if (cngOpen(&cngAes, sAES, 0, 0) < 0 || cngSetProp(cngAes, sMode, (const unsigned char *)sGCM, sizeof sGCM, 0) < 0) return 0;
     if (cngOpen(&cngHmac, sSHA, 0, 8 /* BCRYPT_ALG_HANDLE_HMAC_FLAG */) < 0 || cngOpen(&cngSha, sSHA, 0, 0) < 0 || cngOpen(&cngEcdsa, sECDSA, 0, 0) < 0) return 0;

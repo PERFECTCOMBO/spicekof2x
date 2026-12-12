@@ -1,0 +1,9 @@
+LIBRARY user32.dll
+EXPORTS
+CloseClipboard
+DrawTextA
+EmptyClipboard
+GetClipboardData
+GetKeyState
+OpenClipboard
+SetClipboardData
