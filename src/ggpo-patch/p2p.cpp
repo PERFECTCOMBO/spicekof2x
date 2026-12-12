@@ -10,7 +10,7 @@ extern "C" { extern int spk_ggpo_input_size; }
 
 extern "C" { int ggpo_last_confirmed = -1; /* shim: newest frame for which every player's input has arrived */ }
 
-static const int RECOMMENDATION_INTERVAL           = 240;
+static const int RECOMMENDATION_INTERVAL           = 120;   /* spicekof2x v1.0.5: was 240 (4 s). Each advice closes half the gap, so a PC that fell behind is caught up twice as fast */
 static const int DEFAULT_DISCONNECT_TIMEOUT        = 5000;
 static const int DEFAULT_DISCONNECT_NOTIFY_START   = 750;
 
