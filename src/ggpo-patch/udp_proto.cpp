@@ -11,14 +11,26 @@
 
 static const int UDP_HEADER_SIZE = 28;     /* Size of IP + UDP headers */
 static const int NUM_SYNC_PACKETS = 5;
-static const int SYNC_RETRY_INTERVAL = 2000;
-static const int SYNC_FIRST_RETRY_INTERVAL = 500;
+/* spicekof2x v1.0.3: a session is started for every round. With the stock 2000 / 500 ms a single lost handshake packet froze
+ * the start of a round for 2 seconds or more on one side (measured at 5% loss). */
+static const int SYNC_RETRY_INTERVAL = 300;
+static const int SYNC_FIRST_RETRY_INTERVAL = 200;
 static const int RUNNING_RETRY_INTERVAL = 200;
 static const int KEEP_ALIVE_INTERVAL    = 200;
 static const int QUALITY_REPORT_INTERVAL = 1000;
 static const int NETWORK_STATS_INTERVAL  = 1000;
 static const int UDP_SHUTDOWN_TIMER = 5000;
 static const int MAX_SEQ_DISTANCE = (1 << 15);
+
+/* spicekof2x audit: the frame this PC is on (set every frame through SetLocalFrameNumber). Inputs from the other PC are
+ * taken only up to SPK_MAX_AHEAD frames beyond it: an honest peer stops after 8 predicted frames, and without the limit a
+ * peer could push more inputs than the 128-entry input queue holds (an ASSERT: message box + exit). */
+static int spk_local_frame = 0;
+#define SPK_MAX_AHEAD 32
+#define SPK_MAX_FIRST 16       /* highest frame number a session's first input may carry (the sender's input delay) */
+#define SPK_EVENT_ROOM 48      /* input events queued per endpoint before OnInput stops taking more (the queue holds 63) */
+#define SPK_PENDING_MAX 56     /* unacknowledged local inputs before the peer is treated as gone (the queue holds 63) */
+extern "C" { int spk_ggpo_input_size = 0; int spk_ggpo_attack = 0; unsigned spk_ggpo_attack_sent = 0; unsigned spk_ggpo_guard_hits = 0; }
 
 UdpProtocol::UdpProtocol() :
    _local_frame_advantage(0),
@@ -40,8 +52,12 @@ UdpProtocol::UdpProtocol() :
    _next_recv_seq(0),
    _udp(NULL)
 {
+   /* v1.0.3: these two were left uninitialised. The local player's own endpoint is never Init()ed, and p2p.cpp asks it
+    * IsRunning() every poll - reading whatever the allocator left there. */
+   _current_state = Syncing; _round_trip_time = 0;
    _last_sent_input.init(-1, NULL, 1);
    _last_received_input.init(-1, NULL, 1);
+   spk_local_frame = 0;
    _last_acked_input.init(-1, NULL, 1);
 
    memset(&_state, 0, sizeof _state);
@@ -101,6 +117,13 @@ UdpProtocol::SendInput(GameInput &input)
           * (better, but still ug).  For the meantime, make this queue really big to decrease
           * the odds of this happening...
           */
+         /* spicekof2x audit: a peer that keeps sending inputs but never acknowledges ours made this queue overflow (an
+          * ASSERT: message box + exit). It now counts as a lost connection instead. */
+         if (_pending_output.size() >= SPK_PENDING_MAX) {
+            spk_ggpo_guard_hits++;
+            if (!_disconnect_event_sent) { QueueEvent(Event(Event::Disconnected)); _disconnect_event_sent = true; }
+            return;
+         }
          _pending_output.push(input);
       }
       SendPendingOutput();
@@ -145,6 +168,32 @@ UdpProtocol::SendPendingOutput()
    }
    msg->u.input.ack_frame = _last_received_input.frame;
    msg->u.input.num_bits = (uint16)offset;
+#ifdef SPK_TEST
+   /* test aid ([Debug] NetAttack of the shim), test build only: behave like a hostile opponent whose packets still pass the
+    * secure channel. 1 = every 40th input packet carries a field the receiver must refuse, 2 = never acknowledge the
+    * other side's inputs, 3 = claim hundreds of future frames. The other PC must keep running (dropping the packets, or
+    * ending the session cleanly). */
+   if (spk_ggpo_attack == 2) msg->u.input.ack_frame = -1;
+   if (spk_ggpo_attack == 1 || spk_ggpo_attack == 3) {
+      static unsigned an = 0; an++;
+      if (spk_ggpo_attack == 3 && (an % 30) == 0 && _pending_output.size()) {
+         int extra = 400; for (int k = 0; k < extra; k++) BitVector_ClearBit(msg->u.input.bits, &offset);
+         msg->u.input.num_bits = (uint16)offset; spk_ggpo_attack_sent++;
+      } else if (spk_ggpo_attack == 1 && (an % 40) == 0) {
+         switch ((an / 40) % 8) {
+         case 0: msg->u.input.start_frame += 50; break;
+         case 1: msg->u.input.start_frame = 0x7fffff00u; break;
+         case 2: msg->u.input.num_bits = 0xffff; break;
+         case 3: msg->u.input.input_size = 0; msg->u.input.num_bits = 64; break;
+         case 4: msg->u.input.input_size = 200; msg->u.input.num_bits = 64; break;
+         case 5: msg->u.input.ack_frame = 0x3fffffff; break;
+         case 6: for (int k = 0; k < UDP_MSG_MAX_PLAYERS; k++) { msg->u.input.peer_connect_status[k].last_frame = -5; } break;
+         default: { int o2 = 0; for (int k = 0; k < 64; k++) BitVector_SetBit(msg->u.input.bits, &o2); msg->u.input.num_bits = 64; } break;   /* "button 127 pressed" over and over */
+         }
+         spk_ggpo_attack_sent++;
+      }
+   }
+#endif
 
    msg->u.input.disconnect_requested = _current_state == Disconnected;
    if (_local_connect_status) {
@@ -283,6 +332,8 @@ UdpProtocol::SendMsg(UdpMsg *msg)
    msg->hdr.magic = _magic_number;
    msg->hdr.sequence_number = _next_send_seq++;
 
+   /* spicekof2x audit: the send queue is bounded too (it only backs up when a send delay is simulated) */
+   if (_send_queue.size() >= 60) { spk_ggpo_guard_hits++; delete msg; return; }
    _send_queue.push(QueueEntry(Platform::GetCurrentTimeMS(), _peer_addr, msg));
    PumpSendQueue();
 }
@@ -302,6 +353,25 @@ void
 UdpProtocol::OnMsg(UdpMsg *msg, int len)
 {
    bool handled = false;
+   /* spicekof2x audit: a packet shorter than its own header, or than the fixed part of its message type, is dropped
+    * (the handlers below read those fields without looking at len). */
+   if (len < (int)sizeof(msg->hdr)) return;
+   /* v1.0.3: a type the protocol does not have is dropped here. It used to reach LogMsg and OnInvalid, both of which
+    * ASSERT (message box, then the game closes) - on one byte the other PC chooses. */
+   if (msg->hdr.type == UdpMsg::Invalid || msg->hdr.type > UdpMsg::InputAck) { spk_ggpo_guard_hits++; return; }
+   {
+      int need = (int)sizeof(msg->hdr);
+      switch (msg->hdr.type) {
+      case UdpMsg::SyncRequest:   need += (int)sizeof(msg->u.sync_request); break;
+      case UdpMsg::SyncReply:     need += (int)sizeof(msg->u.sync_reply); break;
+      case UdpMsg::QualityReport: need += (int)sizeof(msg->u.quality_report); break;
+      case UdpMsg::QualityReply:  need += (int)sizeof(msg->u.quality_reply); break;
+      case UdpMsg::InputAck:      need += (int)sizeof(msg->u.input_ack); break;
+      case UdpMsg::Input:         need += (int)((uint8 *)msg->u.input.bits - (uint8 *)&msg->u.input); break;
+      default: break;
+      }
+      if (len < need) return;
+   }
    typedef bool (UdpProtocol::*DispatchFn)(UdpMsg *msg, int len);
    static const DispatchFn table[] = {
       &UdpProtocol::OnInvalid,             /* Invalid */
@@ -378,6 +448,7 @@ void
 UdpProtocol::QueueEvent(const UdpProtocol::Event &evt)
 {
    LogEvent("Queuing event", evt);
+   if (_event_queue.size() >= 62) { spk_ggpo_guard_hits++; return; }   /* spicekof2x audit: never overflow (OnInput stops well before this) */
    _event_queue.push(evt);
 }
 
@@ -442,7 +513,7 @@ UdpProtocol::LogMsg(const char *prefix, UdpMsg *msg)
       Log("%s input ack.\n", prefix);
       break;
    default:
-      ASSERT(FALSE && "Unknown UdpMsg type.");
+      break;   /* v1.0.3: was an ASSERT on a byte from the network */
    }
 }
 
@@ -459,7 +530,7 @@ UdpProtocol::LogEvent(const char *prefix, const UdpProtocol::Event &evt)
 bool
 UdpProtocol::OnInvalid(UdpMsg *msg, int len)
 {
-   ASSERT(FALSE && "Invalid msg in UdpProtocol");
+   spk_ggpo_guard_hits++;   /* v1.0.3: was an ASSERT on a byte from the network */
    return false;
 }
 
@@ -513,6 +584,7 @@ UdpProtocol::OnSyncReply(UdpMsg *msg, int len)
    return true;
 }
 
+
 bool
 UdpProtocol::OnInput(UdpMsg *msg, int len)
 {
@@ -533,9 +605,12 @@ UdpProtocol::OnInput(UdpMsg *msg, int len)
        */
       UdpMsg::connect_status* remote_status = msg->u.input.peer_connect_status;
       for (int i = 0; i < ARRAY_SIZE(_peer_connect_status); i++) {
-         ASSERT(remote_status[i].last_frame >= _peer_connect_status[i].last_frame);
-         _peer_connect_status[i].disconnected = _peer_connect_status[i].disconnected || remote_status[i].disconnected;
-         _peer_connect_status[i].last_frame = MAX(_peer_connect_status[i].last_frame, remote_status[i].last_frame);
+         /* spicekof2x audit: was an ASSERT (message box + exit) on a value the other PC controls */
+         /* v1.0.3: and the values are no longer taken at all. In a two-player match they carry nothing we need - the other
+          * player leaving arrives as disconnect_requested or as a timeout - while believing them let the other PC declare
+          * the local player gone as of any frame it liked, which rolls the game back to a frame that may no longer be
+          * saved (an ASSERT in Sync::FindSavedFrameIndex). */
+         (void)remote_status;
       }
    }
 
@@ -555,6 +630,17 @@ UdpProtocol::OnInput(UdpMsg *msg, int len)
       int maxBits = (len - (int)((uint8 *)msg->u.input.bits - (uint8 *)msg)) * 8;
       if (maxBits < 0 || numBits > maxBits || numBits > MAX_COMPRESSED_BITS * 8) return false;
       if (msg->u.input.input_size > (int)sizeof(_last_received_input.bits)) return false;
+      /* v1.0.3: and it has to be the size this session was started with. Any other size went into the input queue and
+       * failed its ASSERT (input.size == _prediction.size): message box, game closed. Found by the damaged-packet run. */
+      if (spk_ggpo_input_size > 0 && msg->u.input.input_size != spk_ggpo_input_size) { spk_ggpo_guard_hits++; return false; }
+
+      /* spicekof2x audit: the frame numbers are untrusted too. A session's first input is frame 0 plus the sender's input
+       * delay (the shim allows up to 8 frames), so anything from 0 to SPK_MAX_FIRST is accepted as a first frame and the
+       * input queue fills at most that small gap; after that a packet may not start beyond the frame after the last one
+       * received. (These were ASSERTs, or let the other PC make the queue fill a gap of any size.) */
+      if (_last_received_input.frame < 0) { if (msg->u.input.start_frame > SPK_MAX_FIRST) return false; }
+      else if (msg->u.input.start_frame > (uint32)(_last_received_input.frame + 1)) return false;
+      if (msg->u.input.input_size <= 0) return false;
 
       _last_received_input.size = msg->u.input.input_size;
       if (_last_received_input.frame < 0) {
@@ -565,7 +651,8 @@ UdpProtocol::OnInput(UdpMsg *msg, int len)
           * Keep walking through the frames (parsing bits) until we reach
           * the inputs for the frame right after the one we're on.
           */
-         ASSERT(currentFrame <= (_last_received_input.frame + 1));
+         if (currentFrame > _last_received_input.frame + 1) return false;
+         if (currentFrame == _last_received_input.frame + 1 && (currentFrame > spk_local_frame + SPK_MAX_AHEAD || _event_queue.size() >= SPK_EVENT_ROOM)) { spk_ggpo_guard_hits++; break; }
          bool useInputs = currentFrame == _last_received_input.frame + 1;
 
          while (offset < numBits && BitVector_ReadBit(bits, &offset)) {
@@ -661,7 +748,11 @@ UdpProtocol::OnQualityReport(UdpMsg *msg, int len)
 bool
 UdpProtocol::OnQualityReply(UdpMsg *msg, int len)
 {
-   _round_trip_time = Platform::GetCurrentTimeMS() - msg->u.quality_reply.pong;
+   /* v1.0.3: the echoed time is the other PC's word. Outside 0..2 s it is not a round trip (it used to go straight into the
+    * frame-advantage arithmetic, where a made-up value overflows and skews the "you are ahead, slow down" estimate). */
+   int rtt = (int)(Platform::GetCurrentTimeMS() - msg->u.quality_reply.pong);
+   if (rtt < 0 || rtt > 2000) { spk_ggpo_guard_hits++; return true; }
+   _round_trip_time = rtt;
    return true;
 }
 
@@ -684,6 +775,7 @@ UdpProtocol::GetNetworkStats(struct GGPONetworkStats *s)
 void
 UdpProtocol::SetLocalFrameNumber(int localFrame)
 {
+   spk_local_frame = localFrame;
    /*
     * Estimate which frame the other guy is one by looking at the
     * last frame they gave us plus some delta for the one-way packet
