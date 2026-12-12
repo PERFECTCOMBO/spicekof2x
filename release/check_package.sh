@@ -16,7 +16,7 @@ while IFS= read -r p; do
   [ -r "$p" ] || { echo "FAIL: cannot read $f"; touch "$T/.bad"; continue; }
   grep -a -q "PRIVATE KEY" "$p" && { echo "FAIL: private key material in $f"; touch "$T/.bad"; }
   strings -a "$p" | grep -q "discord.com/api/webhooks" && { echo "FAIL: webhook address in $f"; touch "$T/.bad"; }
-  for w in NetFuzz NetAttack NetLossPct NetScript NetLatencyMs update_tests wintest_results TestSource "netfuzz:"; do strings -a "$p" | grep -q "$w" && { echo "FAIL: test-build marker '$w' in $f"; touch "$T/.bad"; }; done
+  for w in NetFuzz NetAttack NetLossPct NetScript NetLatencyMs NetPingAdd NetPingStep NetHitchMs NetOldTimeSync update_tests wintest_results TestSource "netfuzz:"; do strings -a "$p" | grep -q "$w" && { echo "FAIL: test-build marker '$w' in $f"; touch "$T/.bad"; }; done
   echo "  checked: $f"
 done < "$T/.list"
 rm -f "$T/.list"; [ -f "$T/.bad" ] && bad=1
