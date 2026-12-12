@@ -24,7 +24,21 @@ D=$(find "$T" -name d3d9.dll); L=$(find "$T" -name "KOF XIII Launcher.exe")
 [ -n "$D" ] && [ -n "$L" ] || fail "d3d9.dll or the launcher is missing"
 if command -v llvm-objdump >/dev/null 2>&1; then
   echo "launcher imports: $(llvm-objdump -p "$L" | grep 'DLL Name' | sed 's/.*: //' | tr '\n' ' ')"
-  for i in $(llvm-objdump -p "$L" | grep 'DLL Name' | sed 's/.*: //' | tr 'A-Z' 'a-z'); do case "$i" in kernel32.dll|user32.dll|gdi32.dll|shell32.dll) ;; *) fail "launcher statically imports $i (not a Windows known DLL)";; esac; done
+  # v1.0.4: the DLLs are ordinary import-table entries (run-time lookups by name made virus scanners flag the files).
+  # What keeps them from being loaded out of the game folder is the load configuration: DependentLoadFlags 0x800
+  # (Windows system folder only). Both files must carry it.
+  for f in "$L" "$D"; do llvm-readobj --coff-load-config "$f" 2>/dev/null | grep -q "DependentLoadFlags: 0x800" || fail "$(basename "$f") has no DependentLoadFlags 0x800 (its imports could be loaded from the game folder)"; done
+  # and no section may be tiny in the file but large in memory (the layout of a packed program - see src/shim/pe_fill.py)
+  for f in "$L" "$D"; do python3 - "$f" <<'PY' || bad=1
+import struct, sys
+d = open(sys.argv[1], 'rb').read(); pe = struct.unpack_from('<I', d, 0x3c)[0]; n = struct.unpack_from('<H', d, pe + 6)[0]
+so = pe + 24 + struct.unpack_from('<H', d, pe + 20)[0]; bad = 0
+for i in range(n):
+    name, vs, va, rs, rp = struct.unpack_from('<8sIIII', d, so + 40 * i)
+    if vs > rs + 65536: print('FAIL: %s: section %s has %d bytes in the file and %d in memory' % (sys.argv[1].split('/')[-1], name.rstrip(b'\0').decode(), rs, vs)); bad = 1
+sys.exit(bad)
+PY
+  done
   echo "d3d9.dll imports: $(llvm-objdump -p "$D" | grep 'DLL Name' | sed 's/.*: //' | tr '\n' ' ')"
 fi
 strings -a "$L" | grep -q "releases/latest/download" || fail "launcher has no update address"
