@@ -1989,6 +1989,10 @@ typedef struct { unsigned magic, cur, top, n; DWORD in[16]; unsigned barSeq, bar
 /* v68: [Netplay] Secret (hex, from the join code). A host with a secret only accepts a player who sends it - or, with no secret sent, one on its own network (the empty-join-code way of finding a host). A joiner with a secret only listens to a host that sends it. Once a peer is chosen, packets from any other address or port are ignored. */
 /* v1.0.3: the secure channel (spk_sec.h) over Windows CNG (secb_cng.h). Lockstep packets are channel 1, the rollback
  * library's packets channel 2 (it calls spk_net_seal / spk_net_open below from its own socket code). */
+/* v1.0.4: load configuration with DependentLoadFlags = 0x800: the DLLs in this file's import table are taken from the
+ * Windows system folder only. bcrypt.dll is in that table now instead of being looked up by name at run time. */
+const struct { DWORD Size, TimeDateStamp; WORD Major, Minor; DWORD GlobalFlagsClear, GlobalFlagsSet, CsTimeout, DeCommitBlock, DeCommitTotal, LockPrefixTable, MaxAlloc, VmThreshold, HeapFlags, AffinityMask;
+               WORD CSDVersion, DependentLoadFlags; DWORD EditList, SecurityCookie, SEHandlerTable, SEHandlerCount; } _load_config_used = { 72, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x800, 0, 0, 0, 0 };
 static HMODULE secb_loadsys(const char *n) { typedef HMODULE (WINAPI *LLE_t)(const char *, HANDLE, DWORD); LLE_t f = (LLE_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "LoadLibraryExA"); return f ? f(n, 0, 0x800) : 0; }
 #define SECB_LOADSYS secb_loadsys
 #include "secb_cng.h"
@@ -3381,7 +3385,7 @@ BOOL WINAPI _DllMainCRTStartup(HMODULE h, DWORD reason, void *r) {
         init_paths();
         { HANDLE h = CreateFileA(logpath, 0x40000000, 3, 0, 2 /*CREATE_ALWAYS*/, 0x80, 0); if (h != (HANDLE)-1) CloseHandle(h); }
         SetProcessDPIAware();
-        lgraw("---- spicekof2x v1.0.3 (protocol 3, KOF XIII Climax) ----");
+        lgraw("---- spicekof2x v1.0.4 (protocol 3, KOF XIII Climax) ----");
         trace_hooks();
         hook_d3dx_iat();
         if (cfgProbe) probe_hooks();
