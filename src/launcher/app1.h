@@ -122,6 +122,9 @@ static void dll_lockdown(void) {
 static BOOL (WINAPI *pTextOutW)(HDC, int, int, const WORD *, int);
 static BOOL (WINAPI *pGetTextExtentPoint32W)(HDC, const WORD *, int, SIZE *);
 static int (WINAPI *pDrawTextA)(HDC, const char *, int, RECT *, UINT);
+static int (WINAPI *pDrawTextW)(HDC, const WORD *, int, RECT *, UINT);
+static int (WINAPI *pMessageBoxW)(HWND, const WORD *, const WORD *, UINT);
+static WORD (WINAPI *pGetUserDefaultUILanguage)(void);
 static int (WINAPI *pGetTextFaceA)(HDC, int, char *);
 static int (WINAPI *pIntersectClipRect)(HDC, int, int, int, int);
 static int (WINAPI *pSelectClipRgn)(HDC, void *);
@@ -149,7 +152,7 @@ static int gpOK;
 static void load_apis(void) {
     pTextOutW = SIMP(TextOutW); pGetTextExtentPoint32W = SIMP(GetTextExtentPoint32W);
     pGetTextFaceA = SIMP(GetTextFaceA); pIntersectClipRect = SIMP(IntersectClipRect); pSelectClipRgn = SIMP(SelectClipRgn);
-    pDrawTextA = SIMP(DrawTextA);
+    pDrawTextA = SIMP(DrawTextA); pDrawTextW = SIMP(DrawTextW); pMessageBoxW = SIMP(MessageBoxW); pGetUserDefaultUILanguage = SIMP(GetUserDefaultUILanguage);
     pOpenClipboard = SIMP(OpenClipboard); pCloseClipboard = SIMP(CloseClipboard); pEmptyClipboard = SIMP(EmptyClipboard);
     pGetClipboardData = SIMP(GetClipboardData); pSetClipboardData = SIMP(SetClipboardData);
     pGlobalAlloc = SIMP(GlobalAlloc); pGlobalLock = SIMP(GlobalLock); pGlobalUnlock = SIMP(GlobalUnlock);
@@ -221,17 +224,34 @@ static void circle(int x, int y, int d, DWORD c) {
 }
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static void scpy(char *d, const char *s, int cap) { int i = 0; for (; s[i] && i < cap - 1; i++) d[i] = s[i]; d[i] = 0; }
-static int textw(const char *s, HFONT f) { SIZE z = {0, 0}; SelectObject(g, f); GetTextExtentPoint32A(g, s, slen(s), &z); return z.cx; }
+#include "lang.h"
+/* v1.0.5: every piece of text goes through TR() (lang.h) and is drawn as Unicode; the source keeps the English text as the key */
+static WORD tbuf[1200];
+static int t16(const char *s) { return u8w(TR(s), tbuf, 1200); }
+static int textw(const char *s, HFONT f) { SIZE z = {0, 0}; int n = t16(s); SelectObject(g, f); pGetTextExtentPoint32W(g, tbuf, n, &z); return z.cx; }
 static int texth(HFONT f) { SIZE z = {0, 0}; SelectObject(g, f); GetTextExtentPoint32A(g, "Ag", 2, &z); return z.cy; }
-static void text(int x, int y, const char *s, DWORD c, HFONT f) { SelectObject(g, f); SetTextColor(g, CR(c)); TextOutA(g, x, y, s, slen(s)); }
+static void text(int x, int y, const char *s, DWORD c, HFONT f) { int n = t16(s); SelectObject(g, f); SetTextColor(g, CR(c)); pTextOutW(g, x, y, tbuf, n); }
 static void textv(int x, int y, int h, const char *s, DWORD c, HFONT f) { text(x, y + (h - texth(f)) / 2, s, c, f); }
-static void textc(int x, int y, int w, int h, const char *s, DWORD c, HFONT f) { text(x + (w - textw(s, f)) / 2, y + (h - texth(f)) / 2, s, c, f); }
+static HFONT fCapF(void);
+static void textc(int x, int y, int w, int h, const char *s, DWORD c, HFONT f) { if (textw(s, f) > w - 4) f = fCapF(); text(x + (w - textw(s, f)) / 2, y + (h - texth(f)) / 2, s, c, f); }
 /* one line, cut with "..." when it does not fit */
 static void textclip(int x, int y, int w, const char *s, DWORD c, HFONT f) {
     if (w <= 0) return;
-    SelectObject(g, f); SetTextColor(g, CR(c));
-    if (pDrawTextA) { RECT r = {x, y, x + w, y + texth(f) + 2}; pDrawTextA(g, s, -1, &r, 0x20 | 0x8000 | 0x800); } else TextOutA(g, x, y, s, slen(s));
+    int n = t16(s); SelectObject(g, f); SetTextColor(g, CR(c));
+    RECT r = {x, y, x + w, y + texth(f) + 2}; pDrawTextW(g, tbuf, n, &r, 0x20 | 0x8000 | 0x800);
 }
+/* up to maxLines lines, broken at words; returns the number of lines used */
+static int textwrap(int x, int y, int w, int maxLines, const char *s, DWORD c, HFONT f) {
+    if (w <= 0) return 1;
+    int n = t16(s), lh = texth(f), lines; SelectObject(g, f); SetTextColor(g, CR(c));
+    RECT m = {x, y, x + w, y + lh}; pDrawTextW(g, tbuf, n, &m, 0x10 | 0x400 | 0x800);
+    lines = (m.bottom - m.top + lh / 2) / (lh > 0 ? lh : 1); if (lines < 1) lines = 1; if (lines > maxLines) lines = maxLines;
+    if (lines == 1) { RECT r = {x, y, x + w, y + lh + 2}; pDrawTextW(g, tbuf, n, &r, 0x20 | 0x8000 | 0x800); }
+    else { RECT r = {x, y, x + w, y + lines * lh + 1}; pDrawTextW(g, tbuf, n, &r, 0x10 | 0x2000 | 0x8000 | 0x800); }
+    return lines;
+}
+static WORD mbA[2600], mbB[120];
+static int msgbox(const char *body, const char *title, UINT fl) { u8w(TR(body), mbA, 2600); u8w(TR(title), mbB, 120); return pMessageBoxW(hwnd, mbA, mbB, fl); }
 static void icon(int x, int y, int w, int h, WORD cp, DWORD c, HFONT f) {
     if (!pTextOutW || !pGetTextExtentPoint32W) return;
     SIZE z = {0, 0}; SelectObject(g, f); pGetTextExtentPoint32W(g, &cp, 1, &z); SetTextColor(g, CR(c));
@@ -246,11 +266,16 @@ static HFONT mkfont(int px, int weight, const char *face, const char *fallback) 
         if (!same) { DeleteObject(f); f = CreateFontA(-SC(px), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, fallback); } }
     return f;
 }
+static HFONT fKo, fZh;   /* for the names of Korean and Chinese in the language list, whatever the current language is */
 static void make_fonts(void) {
-    HFONT *all[] = {&fBody, &fBold, &fCap, &fTitle, &fSub, &fIcon, &fIconSm, &fCode};
-    for (int i = 0; i < 8; i++) if (*all[i]) { DeleteObject(*all[i]); *all[i] = 0; }
-    fBody = mkfont(14, 400, "Segoe UI Variable Text", "Segoe UI"); fBold = mkfont(14, 600, "Segoe UI Variable Text", "Segoe UI");
-    fCap = mkfont(12, 400, "Segoe UI Variable Small", "Segoe UI"); fTitle = mkfont(28, 600, "Segoe UI Variable Display", "Segoe UI");
-    fSub = mkfont(20, 600, "Segoe UI Variable Display", "Segoe UI"); fIcon = mkfont(16, 400, "Segoe Fluent Icons", "Segoe MDL2 Assets");
+    HFONT *all[] = {&fBody, &fBold, &fCap, &fTitle, &fSub, &fIcon, &fIconSm, &fCode, &fKo, &fZh};
+    for (int i = 0; i < 10; i++) if (*all[i]) { DeleteObject(*all[i]); *all[i] = 0; }
+    const char *t1 = "Segoe UI Variable Text", *t2 = "Segoe UI Variable Small", *t3 = "Segoe UI Variable Display", *fb = "Segoe UI";
+    if (uiLang == LANG_KO) { t1 = t2 = t3 = "Malgun Gothic"; } else if (uiLang == LANG_ZH) { t1 = t2 = t3 = "Microsoft YaHei UI"; }
+    fBody = mkfont(14, 400, t1, fb); fBold = mkfont(14, 600, t1, fb);
+    fCap = mkfont(12, 400, t2, fb); fTitle = mkfont(28, 600, t3, fb);
+    fSub = mkfont(20, 600, t3, fb); fIcon = mkfont(16, 400, "Segoe Fluent Icons", "Segoe MDL2 Assets");
     fIconSm = mkfont(10, 400, "Segoe Fluent Icons", "Segoe MDL2 Assets"); fCode = mkfont(26, 600, "Cascadia Mono", "Consolas");
+    fKo = mkfont(14, 400, "Malgun Gothic", fb); fZh = mkfont(14, 400, "Microsoft YaHei UI", fb);
 }
+static HFONT fCapF(void) { return fCap; }

@@ -7,3 +7,5 @@ GetClipboardData
 GetKeyState
 OpenClipboard
 SetClipboardData
+DrawTextW
+MessageBoxW

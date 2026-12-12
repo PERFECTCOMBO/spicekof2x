@@ -4,26 +4,26 @@
 /* ---------------- pages (each returns the y below its last element) ---------------- */
 static const char *net_summary(char *t) {
     unsigned char ip[4]; unsigned port; int pub; char code[56];
-    if (netMode == 1) { if (host_code(code, &pub)) wsprintfA(t, "Hosting as player 1 - join code %s", code); else wsprintfA(t, "Hosting as player 1"); }
-    else if (netMode == 2) { if (blank(joinCode)) wsprintfA(t, "Joining as player 2 - looking for a host on your network");
-        else if (code_read(joinCode, ip, &port)) wsprintfA(t, "Joining as player 2 - host %u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]); else wsprintfA(t, "Joining as player 2 - the join code is not valid"); }
-    else wsprintfA(t, "Offline - both players on this PC");
+    if (netMode == 1) { if (host_code(code, &pub)) sfmt(t, 400, TR("Hosting as player 1 - join code %s"), code); else scpy(t, TR("Hosting as player 1"), 400); }
+    else if (netMode == 2) { if (blank(joinCode)) scpy(t, TR("Joining as player 2 - looking for a host on your network"), 400);
+        else if (code_read(joinCode, ip, &port)) sfmt(t, 400, TR("Joining as player 2 - host %u.%u.%u.%u"), ip[0], ip[1], ip[2], ip[3]); else scpy(t, TR("Joining as player 2 - the join code is not valid"), 400); }
+    else scpy(t, TR("Offline - both players on this PC"), 400);
     return t;
 }
 static int page_home(int x, int y, int w) {
-    char t[200];
+    char t[400];
     y = header(x, y, "The King of Fighters XIII Climax", "Taito Type X2 arcade build with the spicekof2x mod");
     int hh = SC(112); rrect(x, y, w, hh, SC(7), T.card, T.cardB);
     int st = !gameRunning ? 0 : netStatus[0] == 'w' ? 1 : netStatus[0] == 'c' && netStatus[1] == 'o' ? 2 : netStatus[0] == 'm' ? 3 : netStatus[0] == 'l' ? 4 : netStatus[0] == 't' ? 7 : netStatus[0] == 'n' ? 6 : 5;
     const char *big = st == 1 ? (netMode == 2 ? "Looking for the host..." : "Waiting for player 2...") : st == 2 ? "Connected - match in progress" : st == 3 ? "Version mismatch" : st == 4 ? "Connection lost" : st == 7 ? "Match stopped" : st == 6 ? "Online play is off" : st == 5 ? "The game is running"
                     : missing[0] ? "Game files not found" : netMode == 1 ? "Ready to host" : netMode == 2 ? "Ready to join" : "Ready to play";
     text(x + SC(24), y + SC(24), big, T.text, fSub);
-    if (missing[0] && !gameRunning) { wsprintfA(t, "%s is missing. Put this launcher next to game.exe.", missing); textclip(x + SC(24), y + SC(60), w - SC(230), t, T.bad, fBody); }
-    else if (st == 3) textclip(x + SC(24), y + SC(60), w - SC(230), "The other PC has a different version of the mod. Both players need the same version (About > Check now).", T.bad, fBody);
-    else if (st == 6) textclip(x + SC(24), y + SC(60), w - SC(230), netStatus[2] == 'c' && netStatus[3] == 'r' ? "Windows' cryptography library could not be used, so the game started without online play." : "No join code was set, so the game started without online play. Start the match from this launcher.", T.bad, fBody);
-    else if (st == 7) textclip(x + SC(24), y + SC(60), w - SC(230), "The two PCs came out of the select screens with different teams or a different order, so online play was stopped. Close the game on both PCs and start the match again.", T.bad, fBody);
-    else if (st == 4) textclip(x + SC(24), y + SC(60), w - SC(230), "The other player stopped responding. Close the game and start again.", T.bad, fBody);
-    else textclip(x + SC(24), y + SC(60), w - SC(230), net_summary(t), T.text2, fBody);
+    if (missing[0] && !gameRunning) { sfmt(t, sizeof t, TR("%s is missing. Put this launcher next to game.exe."), missing); textwrap(x + SC(24), y + SC(58), w - SC(230), 2, t, T.bad, fBody); }
+    else if (st == 3) textwrap(x + SC(24), y + SC(58), w - SC(230), 2, "The other PC has a different version of the mod. Both players need the same version (About > Check now).", T.bad, fBody);
+    else if (st == 6) textwrap(x + SC(24), y + SC(58), w - SC(230), 2, netStatus[2] == 'c' && netStatus[3] == 'r' ? "Windows' cryptography library could not be used, so the game started without online play." : "No join code was set, so the game started without online play. Start the match from this launcher.", T.bad, fBody);
+    else if (st == 7) textwrap(x + SC(24), y + SC(58), w - SC(230), 2, "The two PCs came out of the select screens with different teams or a different order, so online play was stopped. Close the game on both PCs and start the match again.", T.bad, fBody);
+    else if (st == 4) textwrap(x + SC(24), y + SC(58), w - SC(230), 2, "The other player stopped responding. Close the game and start again.", T.bad, fBody);
+    else textwrap(x + SC(24), y + SC(58), w - SC(230), 2, net_summary(t), T.text2, fBody);
     if (gameRunning && netMode) { if (button(x + w - SC(24) - SC(150), y + (hh - SC(46)) / 2, SC(150), SC(46), st == 1 ? "Cancel" : "Close game", 0, 0, 0)) { WritePrivateProfileStringA("Status", "Cancel", "1", ini); WritePrivateProfileStringA(0, 0, 0, ini); set_status("Closing the game..."); } }
     else if (button(x + w - SC(24) - SC(150), y + (hh - SC(46)) / 2, SC(150), SC(46), gameRunning ? "Running" : "Play", 1, gameRunning || missing[0], I_PLAY)) launch_game();
     y += hh; section(x, &y, "Setup");
@@ -31,17 +31,17 @@ static int page_home(int x, int y, int w) {
     if (button(x + w - SC(16) - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Change", 0, 0, 0)) { page = 1; scrollY = 0; }
     y += ROWH + SC(4);
     { int p0 = -1; for (int i = 0; i < NACT; i++) if (map[0][i].pad >= 0) { p0 = map[0][i].pad; break; }
-      if (p0 >= 0 && cur[p0].ok) wsprintfA(t, "Player 1: %s (Pad %d) and keyboard", padName[p0], p0 + 1); else wsprintfA(t, "Player 1: keyboard%s", p0 >= 0 ? " (bound controller not connected)" : "");
+      if (p0 >= 0 && cur[p0].ok) sfmt(t, sizeof t, TR("Player 1: %s (Pad %d) and keyboard"), TR(padName[p0]), p0 + 1); else scpy(t, TR(p0 >= 0 ? "Player 1: keyboard (bound controller not connected)" : "Player 1: keyboard"), sizeof t);
       row(x, y, w, I_GAME, "Controls", t, SC(100)); }
     if (button(x + w - SC(16) - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Set up", 0, 0, 0)) { page = 2; scrollY = 0; }
     y += ROWH + SC(4);
-    if (optMode) wsprintfA(t, "Borderless fullscreen on monitor %d", optMon + 1); else wsprintfA(t, "Window, %d x %d", sizes[optSize][0], sizes[optSize][1]);
+    if (optMode) sfmt(t, sizeof t, TR("Borderless fullscreen on monitor %d"), optMon + 1); else sfmt(t, sizeof t, TR("Window, %d x %d"), sizes[optSize][0], sizes[optSize][1]);
     row(x, y, w, I_TV, "Display", t, SC(100));
     if (button(x + w - SC(16) - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Change", 0, 0, 0)) { page = 3; scrollY = 0; }
     return y + ROWH;
 }
 static int page_online(int x, int y, int w) {
-    static const char *modes[3] = {"Offline", "Host", "Join"}; char t[200]; int rx = x + w - SC(16);
+    static const char *modes[3] = {"Offline", "Host", "Join"}; char t[500]; int rx = x + w - SC(16);
     y = header(x, y, "Online", "Play against someone on another PC. The host is player 1, the joiner is player 2.");
     row(x, y, w, I_PEOPLE, "Play mode", "Offline, host a match, or join one", SC(270));
     if (seg(rx - SC(264), y + (ROWH - SC(36)) / 2, SC(264), SC(36), modes, 3, &netMode)) { save_net(); set_status(NEXT); focusId = 0; }
@@ -54,8 +54,10 @@ static int page_online(int x, int y, int w) {
         rrect(x, y, w, hh, SC(5), T.card, T.cardB);
         text(x + SC(24), y + SC(18), "Your join code", T.text2, fBody);
         text(x + SC(24), y + SC(42), have ? code : hostSecretOk ? "No network found" : "Can't make a code", have ? T.text : T.bad, have ? fBold : fCode);
-        textclip(x + SC(24), y + SC(88), w - SC(190), !hostSecretOk ? "Windows did not provide secure random numbers, so no join code can be made on this PC." : !have ? "Connect this PC to a network, or enter your public IP address below." : pub ? "Made from your public IP address. Send it to player 2." : "Works for a PC on your own network only. For internet play, fill in the box below.", T.text2, fCap);
-        if (button(rx - SC(110), y + SC(40), SC(110), SC(36), "Copy", 1, !have, I_COPY)) { clip_copy(code); set_status("Join code copied."); }
+        textwrap(x + SC(24), y + SC(84), w - SC(190), 2, !hostSecretOk ? "Windows did not provide secure random numbers, so no join code can be made on this PC." : !have ? "Connect this PC to a network, or enter your public IP address below." : pub ? "Made from your public IP address. Send it to player 2." : "Works for a PC on your own network only. For internet play, fill in the box below.", T.text2, fCap);
+        if (button(rx - SC(110), y + SC(34), SC(110), SC(36), "Copy", 1, !have, I_COPY)) { clip_copy(code); set_status("Join code copied."); }
+        /* v1.0.5: a fresh 128-bit secret on request, so a code that was handed out earlier stops working */
+        if (button(rx - SC(110), y + SC(78), SC(110), SC(30), "New code", 0, gameRunning, 0)) { secret_new(); save_net(); set_status(hostSecretOk ? "New join code made. The old one no longer works." : "Can't make a code"); }
         y += hh + SC(4);
         row(x, y, w, I_GLOBE, "Public IP address", "For internet play. Also forward UDP ports 7000 and 7001 to this PC on your router.", SC(230));
         textbox(rx - SC(220), y + (ROWH - SC(34)) / 2, SC(220), SC(34), pubIp, sizeof pubIp, 2, "e.g. 203.0.113.25", fBody);
@@ -67,20 +69,33 @@ static int page_online(int x, int y, int w) {
         if (button(rx - SC(86), y + (ROWH - SC(34)) / 2, SC(86), SC(34), "Paste", 0, 0, 0)) { clip_paste(joinCode, sizeof joinCode, 0); save_net(); focusId = 0; }
         y += ROWH;
         if (!blank(joinCode)) { unsigned char ip[4]; unsigned port; int ok = code_read(joinCode, ip, &port);
-            if (ok) wsprintfA(t, "Host found in the code: %u.%u.%u.%u, port %u", ip[0], ip[1], ip[2], ip[3], port); else wsprintfA(t, codeWhy ? "This code is from another version of the mod. Both players need the same version; ask the host for a new code." : "This code is not valid. Check it with the host.");
+            if (ok) sfmt(t, sizeof t, TR("Host found in the code: %u.%u.%u.%u, port %u"), ip[0], ip[1], ip[2], ip[3], port); else scpy(t, TR(codeWhy ? "This code is from another version of the mod. Both players need the same version; ask the host for a new code." : "This code is not valid. Check it with the host."), sizeof t);
             text(x + SC(56), y + SC(4), t, ok ? T.good : T.bad, fCap); y += SC(22); }
         y += SC(4);
     }
     if (netMode) {
         section(x, &y, "Connection");
-        wsprintfA(t, "%d frame%s - higher is smoother on slow connections, lower feels more direct", netDelay, netDelay == 1 ? "" : "s");
-        row(x, y, w, I_CLOCK, "Input delay", t, SC(210));
-        if (slider(rx - SC(190), y, SC(180), ROWH, &netDelay, 1, 8, 2)) { save_net(); set_status(NEXT); }
+        row(x, y, w, I_CLOCK, "Automatic delay", "Measures the connection when the match starts and picks the input delay for both players. The host's setting is used.", SC(110));
+        if (toggle(rx, y, ROWH, &netAuto)) { save_net(); set_status(NEXT); }
         y += ROWH + SC(4);
-        row(x, y, w, I_SYNC, "Rollback (experimental)", "Hides lag during rounds. Both players need the same setting.", SC(110));
+        if (netAuto) {
+            row(x, y, w, I_SYNC, "Re-check between rounds", "Keeps measuring while you play. If the connection clearly changes, the delay is adjusted at the start of the next round, never in the middle of one.", SC(110));
+            if (toggle(rx, y, ROWH, &netAdapt)) { save_net(); set_status(NEXT); }
+            y += ROWH + SC(4);
+        }
+        if (!netAuto) {
+            if (netDelay == 1) scpy(t, TR("1 frame - higher is smoother on slow connections, lower feels more direct"), sizeof t); else sfmt(t, sizeof t, TR("%d frames - higher is smoother on slow connections, lower feels more direct"), netDelay);
+            row(x, y, w, I_CLOCK, "Input delay", t, SC(210));
+            if (slider(rx - SC(190), y, SC(180), ROWH, &netDelay, 1, 8, 2)) { save_net(); set_status(NEXT); }
+            y += ROWH + SC(4);
+        }
+        row(x, y, w, I_SYNC, "Rollback (experimental)", "Hides lag during rounds. The host's setting is used.", SC(110));
         if (toggle(rx, y, ROWH, &netRb)) { save_net(); set_status(NEXT); }
+        y += ROWH + SC(4);
+        row(x, y, w, I_INFO, "Status line", "Shows ping, rollback frames, delay and sync at the bottom of the screen during online matches.", SC(110));
+        if (toggle(rx, y, ROWH, &netStats)) { save_net(); set_status(NEXT); }
         y += ROWH + SC(12);
-        text(x + SC(4), y, "Both PCs need the same version of the mod. Shift+F12 closes the game during online play.", T.text2, fCap); y += SC(20);
+        { int ln = textwrap(x + SC(4), y, w - SC(8), 2, "Both PCs need the same version of the mod. Shift+F12 closes the game during online play.", T.text2, fCap); y += SC(20) * ln; }
     }
     return y;
 }
@@ -94,36 +109,35 @@ static int page_controls(int x, int y, int w) {
         if (i) fill(x + 1, ry, w - 2, 1, T.line);
         if (act) rrect(x + SC(6), ry + (rh - SC(18)) / 2, SC(3), SC(18), SC(2), T.accent, NOC);
         textv(x + SC(20), ry, rh, act_label[i], T.text, act ? fBold : fBody);
-        if (listening) { DWORD left = 10 - (GetTickCount() - listenStart) / 1000; wsprintfA(t, "Press a button... (%us)", left > 10 ? 0 : left); textv(x + SC(210), ry, rh, t, T.accent, fBold); }
+        if (listening) { DWORD left = 10 - (GetTickCount() - listenStart) / 1000; sfmt(t, sizeof t, TR("Press a button... (%us)"), left > 10 ? 0 : left); textv(x + SC(210), ry, rh, t, T.accent, fBold); }
         else { bind_text(&map[p][i], t); textv(x + SC(210), ry, rh, t[0] ? t : "Not set", t[0] ? T.text : T.text3, fBody); }
         int bw = SC(70), bh = SC(28), by = ry + (rh - bh) / 2;
         if (button(rx - 2 * bw - SC(8), by, bw, bh, listening ? "Cancel" : "Bind", 0, 0, 0)) { if (listening) { listenP = listenI = -1; set_status("Binding cancelled."); } else start_listen(p, i); }
-        if (button(rx - bw, by, bw, bh, "Clear", 0, map[p][i].pad < 0, 0)) { map[p][i].pad = -1; if (listening) listenP = listenI = -1; wsprintfA(t, "Player %d %s cleared.", p + 1, act_label[i]); changed(t); } }
+        if (button(rx - bw, by, bw, bh, "Clear", 0, map[p][i].pad < 0, 0)) { map[p][i].pad = -1; if (listening) listenP = listenI = -1; sfmt(t, sizeof t, TR("Player %d %s cleared."), p + 1, TR(act_label[i])); changed(t); } }
     y += th + SC(4);
     row(x, y, w, I_GAME, "Left stick also moves", "In addition to the bound directions", SC(110));
     { int v = stick[p] >= 0; if (toggle(rx, y, ROWH, &v)) { if (v) { int pad = -1; for (int i = 0; i < NACT; i++) if (map[p][i].pad >= 0) { pad = map[p][i].pad; break; } if (pad < 0) pad = first_pad(p); stick[p] = pad; } else stick[p] = -1; changed(v ? "Left stick on." : "Left stick off."); } }
     y += ROWH + SC(4);
     row(x, y, w, I_GAME, "DualSense preset", p ? "Maps the second connected controller in one click" : "Maps the first connected controller in one click", SC(230));
     if (button(rx - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Apply", 0, 0, 0)) preset(p);
-    if (button(rx - SC(96) - SC(8) - SC(110), y + (ROWH - SC(32)) / 2, SC(110), SC(32), "Clear all", 0, 0, 0)) { for (int i = 0; i < NACT; i++) map[p][i].pad = -1; stick[p] = -1; listenP = listenI = -1; wsprintfA(t, "Player %d bindings cleared.", p + 1); changed(t); }
+    if (button(rx - SC(96) - SC(8) - SC(110), y + (ROWH - SC(32)) / 2, SC(110), SC(32), "Clear all", 0, 0, 0)) { for (int i = 0; i < NACT; i++) map[p][i].pad = -1; stick[p] = -1; listenP = listenI = -1; sfmt(t, sizeof t, TR("Player %d bindings cleared."), p + 1); changed(t); }
     y += ROWH + SC(4);
     row(x, y, w, I_KEYB, "Keyboard keys", "Keys always work alongside a controller. Opens the key setup tool.", SC(130));
     if (button(rx - SC(120), y + (ROWH - SC(32)) / 2, SC(120), SC(32), "Key setup", 0, 0, 0)) { char e[360]; wsprintfA(e, "%stypex_config.exe", gdir);
-        if (GetFileAttributesA(e) == 0xFFFFFFFFu) MessageBoxA(hwnd, "typex_config.exe isn't in the game folder.", "spicekof2x", 0x30); else ShellExecuteA(hwnd, "open", e, 0, gdir, 1); }
+        if (GetFileAttributesA(e) == 0xFFFFFFFFu) msgbox("typex_config.exe isn't in the game folder.", "spicekof2x", 0x30); else ShellExecuteA(hwnd, "open", e, 0, gdir, 1); }
     y += ROWH + SC(4);
     row(x, y, w, I_GAME, "Test a controller", "Opens the Windows controller panel to check buttons and sticks", SC(130));
     if (button(rx - SC(120), y + (ROWH - SC(32)) / 2, SC(120), SC(32), "Open", 0, 0, 0)) ShellExecuteA(hwnd, "open", "control.exe", "joy.cpl", 0, 1);
     y += ROWH + SC(4);
     row(x, y, w, I_KEYB, "Help", "Default keyboard keys and the cabinet button layout", SC(130));
     if (button(rx - SC(120), y + (ROWH - SC(32)) / 2, SC(120), SC(32), "Show", 0, 0, 0))
-        MessageBoxA(hwnd, "Default keyboard keys (change them with Key setup):\n\n"
-                          "Player 1:  Arrows,  A=Z  C=S  B=D  D=C,  Coin 5,  Start 1\n"
-                          "Player 2:  Numpad 1/2/3/5,  Coin \\,  Start Backspace\n\n"
-                          "F4 = arcade test menu    F2 = service    Esc = quit game\n\n"
-                          "Button layout: the cabinet is SNK-style\n\n   A  C\n   B  D\n\n"
-                          "The mod already sends each move to the right cabinet button,\nso just bind your controller buttons by name.", "Controls help", 0x40);
+        { static char hb[2400]; sfmt(hb, sizeof hb, "%s\n\n%s\n%s\n\n%s\n\n%s\n\n   A  C\n   B  D\n\n%s", TR("Default keyboard keys (change them with Key setup):"),
+              TR("Player 1:  Arrows,  A=Z  C=S  B=D  D=C,  Coin 5,  Start 1"), TR("Player 2:  Numpad 1/2/3/5,  Coin \\,  Start Backspace"),
+              TR("F4 = arcade test menu    F2 = service    Esc = quit game"), TR("Button layout: the cabinet is SNK-style"),
+              TR("The mod already sends each move to the right cabinet button, so just bind your controller buttons by name."));
+          msgbox(hb, "Controls help", 0x40); }
     y += ROWH; section(x, &y, "Connected controllers");
-    int n = 0; for (int i = 0; i < MAXPAD; i++) if (cur[i].ok) { wsprintfA(t, "Pad %d:  %s", i + 1, padName[i]); text(x + SC(4), y, t, T.text, fBody); y += SC(24); n++; }
+    int n = 0; for (int i = 0; i < MAXPAD; i++) if (cur[i].ok) { sfmt(t, sizeof t, TR("Pad %d:  %s"), i + 1, TR(padName[i])); text(x + SC(4), y, t, T.text, fBody); y += SC(24); n++; }
     if (!n) { text(x + SC(4), y, "None. Plug a controller in and it shows up here.", T.text2, fBody); y += SC(24); }
     return y;
 }
@@ -145,6 +159,7 @@ static int page_display(int x, int y, int w) {
 static int page_game(int x, int y, int w) {
     int rx = x + w - SC(16); char t[64];
     y = header(x, y, "Game", 0);
+    row(x, y, w, I_LANG, "Launcher language", "The language of this launcher. The game itself has Japanese and English only.", SC(250)); combo(rx, y, ROWH, SC(240), langNames[uiLang], POP_LANG, uiLang, 0); y += ROWH + SC(4);
     row(x, y, w, I_PLAY, "Start mode", "What pressing Start does: an arcade run, or training", SC(240)); combo(rx, y, ROWH, SC(240), startNames[optStart], POP_START, optStart, 0); y += ROWH + SC(4);
     row(x, y, w, I_CLOCK, "Arcade input delay", "The cabinet option that slows inputs and widens move timing. Use the same on both PCs online.", SC(250)); combo(rx, y, ROWH, SC(250), delayNames[optDelay], POP_DELAY, optDelay, 0); y += ROWH + SC(4);
     row(x, y, w, I_VOL, "Volume", "Applies at once, even in-game", SC(260));
@@ -153,6 +168,9 @@ static int page_game(int x, int y, int w) {
     row(x, y, w, I_LANG, "English text", "Menus, Target Action and story text. Off is Japanese.", SC(110)); if (toggle(rx, y, ROWH, &optEnglish)) changed("Saved. Switches within a second, even in-game."); y += ROWH;
     section(x, &y, "Advanced");
     row(x, y, w, I_DOC, "Detailed log", "Writes more to spicekof2x.log, for troubleshooting", SC(110)); if (toggle(rx, y, ROWH, &optVerbose)) changed(NEXT); y += ROWH + SC(4);
+    row(x, y, w, I_DOC, "Log folder", "The log of each earlier run is kept here, the 30 newest. The current one is spicekof2x.log in the game folder.", SC(110));
+    if (button(rx - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Open", 0, 0, 0)) { char lp[340]; BOOL (WINAPI *cd)(const char *, void *) = SIMP(CreateDirectoryA); wsprintfA(lp, "%slogs", gdir); if (cd) cd(lp, 0); ShellExecuteA(hwnd, "open", lp, 0, 0, 1); }
+    y += ROWH + SC(4);
     row(x, y, w, I_FOLDER, "Game folder", gdir, SC(110));
     if (button(rx - SC(96), y + (ROWH - SC(32)) / 2, SC(96), SC(32), "Open", 0, 0, 0)) ShellExecuteA(hwnd, "open", gdir, 0, 0, 1);
     return y + ROWH;
@@ -168,7 +186,7 @@ static void send_report(void) {
     enum { LOGMAX = 200000, OUTMAX = 260000 };
     HANDLE (WINAPI *gf)(HANDLE) = SIMP(GlobalFree);
     char pth[360], lp[360], head[500]; int k, n = 0, o = 0;
-    if (blank(reportText)) { MessageBoxA(hwnd, "Type a short description of the problem first.", "Report a problem", 0x30); return; }
+    if (blank(reportText)) { msgbox("Type a short description of the problem first.", "Report a problem", 0x30); return; }
     char *raw = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, 2200000) : 0, *out = pGlobalAlloc ? (char *)pGlobalAlloc(0x40, OUTMAX + 1024) : 0;
     if (!raw || !out) { set_status("Couldn't make the report."); return; }
     k = wsprintfA(head, "spicekof2x problem report (version " SPK_VER ")\r\n\r\n%s\r\n\r\nmode %s, delay %d, rollback %d\r\n\r\n---- end of spicekof2x.log (addresses, codes and folder names removed) ----\r\n",
@@ -183,10 +201,10 @@ static void send_report(void) {
     k = upd_write(pth, out, o);
     if (gf) { gf(raw); gf(out); }
     if (!k) { set_status("Couldn't write the report file to the game folder."); return; }
-    if (MessageBoxA(hwnd, "Your report was saved as spicekof2x_report.txt in the game folder. Nothing was uploaded.\n\n"
-                          "It contains your description, your online settings and the end of the game's log, with network addresses, join codes "
-                          "and folder names removed. To send it, open a new issue on the project's GitHub page and attach that one file.\n\n"
-                          "Open the GitHub issue page and the game folder now?", "Report a problem", 0x24) == 6) {
+    static char rb[2400]; sfmt(rb, sizeof rb, "%s\n\n%s\n\n%s", TR("Your report was saved as spicekof2x_report.txt in the game folder. Nothing was uploaded."),
+        TR("It contains your description, your online settings and the end of the game's log, with network addresses, join codes and folder names removed. To send it, open a new issue on the project's GitHub page and attach that one file."),
+        TR("Open the GitHub issue page and the game folder now?"));
+    if (msgbox(rb, "Report a problem", 0x24) == 6) {
         ShellExecuteA(hwnd, "open", "https://github.com/PERFECTCOMBO/spicekof2x/issues/new", 0, 0, 1); ShellExecuteA(hwnd, "open", gdir, 0, 0, 1); }
     reportText[0] = 0; set_status("Report saved as spicekof2x_report.txt.");
 }
@@ -197,7 +215,7 @@ static int page_about(int x, int y, int w) {
     static const char *lines[] = {"Built-in decryption: the game starts without cryptserver.", "Window and borderless display, sharp scaling, optional native 1080p.",
         "Controller support for two players, with instant rebinding.", "Online play for two PCs with a host and join code (in development).", "",
         "In-game keys: F1 opens quick settings, F4 is the arcade test menu, F2 is service.", "Looks follow your Windows theme and accent colour."};
-    y = header(x, y, "About", "spicekof2x v" SPK_VER " for The King of Fighters XIII Climax (Taito Type X2)");
+    { static char ah[300]; sfmt(ah, sizeof ah, TR("spicekof2x v%s for The King of Fighters XIII Climax (Taito Type X2)"), SPK_VER); y = header(x, y, "About", ah); }
     int hh = SC(28) + 7 * SC(24); rrect(x, y, w, hh, SC(5), T.card, T.cardB);
     for (int i = 0; i < 7; i++) textclip(x + SC(24), y + SC(16) + i * SC(24), w - SC(48), lines[i], T.text, fBody);
     y += hh; section(x, &y, "Updates"); y = upd_rows(x, y, w);
@@ -211,6 +229,10 @@ static int page_about(int x, int y, int w) {
     return y;
 }
 
+static void build_names(void) {   /* the size and monitor lists carry a translated word, so they are rebuilt when the language changes */
+    for (int i = 0; i < NSIZES; i++) sfmt(sizeName[i], sizeof sizeName[i], "%d x %d%s", sizes[i][0], sizes[i][1], i == 0 ? TR(" (native)") : "");
+    for (int i = 0; i < nMon && i < 8; i++) sfmt(monName[i], sizeof monName[i], "%d: %d x %d%s", i + 1, monR[i].right - monR[i].left, monR[i].bottom - monR[i].top, i == 0 ? TR(" (main)") : "");
+}
 static int pop_items(const char ***items) {
     static const char *list[8];
     switch (popup) {
@@ -222,6 +244,7 @@ static int pop_items(const char ***items) {
     case POP_START: *items = startNames; return 2;
     case POP_DELAY: *items = delayNames; return 3;
     case POP_HUD: *items = hudNames; return 3;
+    case POP_LANG: *items = langNames; return NLANG;
     }
     return 0;
 }
@@ -235,6 +258,7 @@ static void pop_action(int i) {
     else if (p == POP_HUD) { if (optHud != i) { optHud = i; changed(NEXT); } }
     else if (p == POP_SHARP) { if (optSharp != i) { optSharp = i; changed(NEXT); } }
     else if (p == POP_SCALE) { if (optScale != i) { optScale = i; changed(NEXT); } }
+    else if (p == POP_LANG) { if (uiLang != i) { uiLang = i; WritePrivateProfileStringA("Launcher", "Language", langCode[i], ini); WritePrivateProfileStringA(0, 0, 0, ini); make_fonts(); build_names(); status[0] = 0; InvalidateRect(hwnd, 0, 0); } }
 }
 
 static void paint(HDC dc, int W, int H) {
@@ -254,7 +278,7 @@ static void paint(HDC dc, int W, int H) {
     int x = navW + SC(32), w = W - x - SC(32); if (w > SC(960)) w = SC(960);
     if (wheel) { scrollY -= wheel * SC(56) / 120; wheel = 0; popup = POP_NONE; }
     if (scrollY < 0) scrollY = 0;
-    int y0 = SC(28) - scrollY, yb;
+    int y0 = SC(28) - scrollY, yb; pageW = w;
     int realClick = clicked; if (clicked && (cx < navW || cy >= H - footH)) clicked = 0;       /* clicks outside the page area are not for the page */
     { int smx = mx, smy = my; if (mx < navW || my >= H - footH) mx = my = -1;
       yb = page == 0 ? page_home(x, y0, w) : page == 1 ? page_online(x, y0, w) : page == 2 ? page_controls(x, y0, w) : page == 3 ? page_display(x, y0, w) : page == 4 ? page_game(x, y0, w) : page_about(x, y0, w);
@@ -266,7 +290,7 @@ static void paint(HDC dc, int W, int H) {
 
     /* status bar under the page */
     fill(navW, H - footH, W - navW, footH, T.bg); fill(navW + SC(32), H - footH, W - navW - SC(64), 1, T.line);
-    { int live = status[0] && GetTickCount() - statusTime < 6000; textv(navW + SC(32), H - footH, footH, live ? status : "Settings are saved automatically.", live ? T.text : T.text2, fCap); }
+    { int live = status[0] && GetTickCount() - statusTime < 6000; textclip(navW + SC(32), H - footH + (footH - texth(fCap)) / 2, W - navW - SC(64), live ? status : "Settings are saved automatically.", live ? T.text : T.text2, fCap); }
 
     /* navigation pane */
     fill(0, 0, navW, H, T.bg);
@@ -276,7 +300,14 @@ static void paint(HDC dc, int W, int H) {
         if (page == i) { rrect(SC(8), ny, navW - SC(16), nh, SC(4), T.navSel, NOC); rrect(SC(8), ny + (nh - SC(16)) / 2, SC(3), SC(16), SC(2), T.accent, NOC); }
         else if (hv) rrect(SC(8), ny, navW - SC(16), nh, SC(4), T.navH, NOC);
         icon(SC(20), ny, SC(20), nh, navI[i], T.text, fIcon); textv(SC(52), ny, nh, navL[i], T.text, fBody);
+        if (i == 5 && (updState == UPD_AVAIL || updState == UPD_REPAIR)) circle(navW - SC(30), ny + (nh - SC(8)) / 2, SC(8), T.accent);   /* v1.0.5: a quiet dot, nothing blinks */
         if (click_in(SC(8), ny, navW - SC(16), nh)) { page = i; scrollY = 0; listenP = listenI = -1; focusId = 0; popup = POP_NONE; } }
+    if (updState == UPD_AVAIL) {   /* v1.0.5: a small note above Play when a newer signed release exists; a click opens the About page */
+        static char ut[200]; int py = H - SC(60) - SC(38), pw = navW - SC(32), ph = SC(30), hv = hover(SC(16), py, pw, ph);
+        sfmt(ut, sizeof ut, TR("Update available: %s"), updM.version);
+        rrect(SC(16), py, pw, ph, SC(4), hv ? T.ctlH : T.card, T.cardB); circle(SC(26), py + (ph - SC(8)) / 2, SC(8), T.accent);
+        textclip(SC(42), py + (ph - texth(fCap)) / 2, pw - SC(34), ut, T.text, fCap);
+        if (click_in(SC(16), py, pw, ph)) { page = 5; scrollY = 0; listenP = listenI = -1; focusId = 0; popup = POP_NONE; } }
     if (button(SC(16), H - SC(60), navW - SC(32), SC(40), gameRunning ? "Running" : "Play", 1, gameRunning, I_PLAY)) launch_game();
 
     /* drop-down list on top of everything */
@@ -286,7 +317,7 @@ static void paint(HDC dc, int W, int H) {
         for (int i = 0; i < n; i++) { int iy = popY + SC(4) + i * itemH, hv = hover(popX + SC(4), iy, popW - SC(8), itemH);
             if (hv || i == popSel) rrect(popX + SC(4), iy + SC(2), popW - SC(8), itemH - SC(4), SC(4), hv ? T.ctlH : T.navSel, NOC);
             if (i == popSel) rrect(popX + SC(4), iy + (itemH - SC(16)) / 2, SC(3), SC(16), SC(2), T.accent, NOC);
-            textv(popX + SC(16), iy, itemH, items[i], T.text, fBody);
+            textv(popX + SC(16), iy, itemH, items[i], T.text, popup == POP_LANG ? (i == LANG_KO ? fKo : i == LANG_ZH ? fZh : fBody) : fBody);
             if (click_in(popX + SC(4), iy, popW - SC(8), itemH)) { pop_action(i); break; } }
     }
     if (hadClick && !focusHit) focusId = 0;
@@ -337,7 +368,7 @@ static LRESULT WINAPI wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (netMode == 1 && now - lastIp > 5000) { lastIp = now; get_local_ip(); }
         if (listenP >= 0) { Bind b;
             if (detect(&b)) { int p = listenP, i = listenI; map[p][i] = b; if (i < 4 && stick[p] >= 0) stick[p] = b.pad;
-                char t[96]; wsprintfA(t, "Player %d %s bound.", p + 1, act_label[i]); changed(t);
+                char t[300]; sfmt(t, sizeof t, TR("Player %d %s bound."), p + 1, TR(act_label[i])); changed(t);
                 if (i + 1 < NBASE) start_listen(p, i + 1); else listenP = listenI = -1; }
             else if (now - listenStart > 10000) { listenP = listenI = -1; set_status("Binding timed out."); } }
         if (++tick % 2 == 0) InvalidateRect(h, 0, 0);
@@ -398,6 +429,14 @@ void __stdcall start(void) {
       netDelay = GetPrivateProfileIntA("Netplay", "Delay", 3, ini); if (netDelay < 1) netDelay = 1; if (netDelay > 8) netDelay = 8;
       netPort = GetPrivateProfileIntA("Netplay", "Port", 7000, ini); if (netPort < 1 || netPort > 65535) netPort = 7000;
       netRb = GetPrivateProfileIntA("Netplay", "Rollback", 0, ini) != 0;
+      netStats = GetPrivateProfileIntA("Netplay", "ShowStats", 1, ini) != 0;
+      netAuto = GetPrivateProfileIntA("Netplay", "AutoDelay", 0, ini) != 0;
+      netAdapt = GetPrivateProfileIntA("Netplay", "AutoDelayAdapt", 0, ini) != 0;
+      { char lc[8]; GetPrivateProfileStringA("Launcher", "Language", "", lc, sizeof lc, ini); uiLang = -1;
+        for (int i = 0; i < NLANG; i++) if ((lc[0] | 32) == langCode[i][0] && (lc[1] | 32) == langCode[i][1]) uiLang = i;
+        if (uiLang < 0) { unsigned pl = pGetUserDefaultUILanguage ? (pGetUserDefaultUILanguage() & 0x3FF) : 9;   /* first start: follow Windows */
+            uiLang = pl == 0x0A ? LANG_ES : pl == 0x16 ? LANG_PT : pl == 0x12 ? LANG_KO : pl == 0x10 ? LANG_IT : pl == 0x0C ? LANG_FR : pl == 0x04 ? LANG_ZH : pl == 0x07 ? LANG_DE : LANG_EN; }
+        make_fonts(); }
       { char hs[40]; GetPrivateProfileStringA("Netplay", "HostSecret", "", hs, sizeof hs, ini); int nh = 0, any = 0; while (hs[nh]) nh++;
         hostSecretOk = 0; for (int i = 0; i < 16; i++) hostSecret[i] = 0;
         if (nh == 32) { hostSecretOk = 1; for (int i = 0; i < 32; i++) { char c = hs[i] | 32; int d = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1; if (d < 0) { hostSecretOk = 0; break; } hostSecret[i / 2] |= (unsigned char)(i & 1 ? d : d << 4); }
@@ -405,10 +444,8 @@ void __stdcall start(void) {
         if (!hostSecretOk) secret_new(); }   /* older builds stored a shorter secret: a fresh 128-bit one replaces it */
       GetPrivateProfileStringA("Netplay", "JoinCode", "", joinCode, sizeof joinCode, ini); GetPrivateProfileStringA("Netplay", "PublicIP", "", pubIp, sizeof pubIp, ini); GetPrivateProfileStringA("Netplay", "Name", "", netName, sizeof netName, ini);
       if (netMode == 2 && !joinCode[0]) GetPrivateProfileStringA("Netplay", "Peer", "", joinCode, sizeof joinCode, ini); }
-    for (int i = 0; i < NSIZES; i++) wsprintfA(sizeName[i], "%d x %d%s", sizes[i][0], sizes[i][1], i == 0 ? " (native)" : "");
-    nMon = 0; EnumDisplayMonitors(0, 0, mon_cb, 0);
-    for (int i = 0; i < nMon; i++) wsprintfA(monName[i], "%d: %d x %d%s", i + 1, monR[i].right - monR[i].left, monR[i].bottom - monR[i].top, i == 0 ? " (main)" : "");
-    if (!nMon) { nMon = 1; wsprintfA(monName[0], "1: main"); }
+    nMon = 0; EnumDisplayMonitors(0, 0, mon_cb, 0); if (!nMon) nMon = 1;
+    build_names();
     if (optMon >= nMon) optMon = 0;
     timeBeginPeriod(1);
     for (int k = 0; k < MAXPAD; k++) pad_poll(k, &cur[k]);

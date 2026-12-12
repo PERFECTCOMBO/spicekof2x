@@ -9,11 +9,11 @@ static const char *scaleNames[3] = {"Sharp (recommended)", "Smooth", "Off (Windo
 static const char *modeNames[2] = {"Window", "Borderless fullscreen"};
 static const int sizes[][2] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
 #define NSIZES 5
-static char sizeName[NSIZES][32]; static int nMon; static RECT monR[8]; static char monName[8][48];
-static char status[160]; static DWORD statusTime;
+static char sizeName[NSIZES][64]; static int nMon; static RECT monR[8]; static char monName[8][80];
+static char status[400]; static DWORD statusTime;
 static const char *act_label[NACT] = {"Up", "Down", "Left", "Right", "A  (light punch)", "B  (light kick)", "C  (heavy punch)", "D  (heavy kick)", "Start", "Coin", "A+B  (roll)", "C+D  (blowback)", "B+C  (MAX / HD)", "A+C", "B+D", "A+B+C+D"};
 /* online */
-static int netMode, netDelay = 3, netRb, netPort = 7000; static char joinCode[64], pubIp[40], netName[20]; static unsigned char localIp[4]; static int haveLocal;
+static int netMode, netDelay = 3, netRb, netStats = 1, netAuto, netAdapt, netPort = 7000; static char joinCode[64], pubIp[40], netName[20]; static unsigned char localIp[4]; static int haveLocal;
 static int gameRunning; static char missing[32]; static char netStatus[24];
 
 static PadState base[MAXPAD], cur[MAXPAD]; static char padName[MAXPAD][40]; static int padIsDS[MAXPAD];
@@ -30,12 +30,12 @@ static const char *ds_btn[14] = {"Square", "Cross", "Circle", "Triangle", "L1", 
 static const char *pov_name[4] = {"D-pad Up", "D-pad Right", "D-pad Down", "D-pad Left"};
 static void bind_text(const Bind *b, char *out) {
     if (b->pad < 0) { out[0] = 0; return; }
-    char what[48];
-    if (b->kind == 'B') { if (padIsDS[b->pad] && b->idx < 14) wsprintfA(what, "%s", ds_btn[b->idx]); else wsprintfA(what, "Button %d", b->idx + 1); }
-    else if (b->kind == 'P') wsprintfA(what, "%s", pov_name[b->idx & 3]);
+    char what[96];
+    if (b->kind == 'B') { if (padIsDS[b->pad] && b->idx < 14) scpy(what, TR(ds_btn[b->idx]), sizeof what); else sfmt(what, sizeof what, TR("Button %d"), b->idx + 1); }
+    else if (b->kind == 'P') scpy(what, TR(pov_name[b->idx & 3]), sizeof what);
     else { static const char *an[6][2] = {{"Left stick Left", "Left stick Right"}, {"Left stick Up", "Left stick Down"}, {"Right stick Left", "Right stick Right"}, {"Right stick Up", "Right stick Down"}, {"Axis U-", "Axis U+"}, {"Axis V-", "Axis V+"}};
-        wsprintfA(what, "%s", an[b->idx % 6][b->dir > 0]); }
-    wsprintfA(out, "%s (Pad %d)", what, b->pad + 1);
+        scpy(what, TR(an[b->idx % 6][b->dir > 0]), sizeof what); }
+    sfmt(out, 128, TR("%s (Pad %d)"), what, b->pad + 1);
 }
 static int first_pad(int skip) { int seen = 0; for (int i = 0; i < MAXPAD; i++) if (cur[i].ok) { if (seen == skip) return i; seen++; } return -1; }
 static void set_status(const char *s) { scpy(status, s, sizeof status); statusTime = GetTickCount(); }
@@ -128,6 +128,9 @@ static void save_net(void) {
     wsprintfA(v, "%d", netPort); WritePrivateProfileStringA("Netplay", "Port", v, ini);
     wsprintfA(v, "%d", netDelay); WritePrivateProfileStringA("Netplay", "Delay", v, ini);
     WritePrivateProfileStringA("Netplay", "Rollback", netRb ? "1" : "0", ini);
+    WritePrivateProfileStringA("Netplay", "ShowStats", netStats ? "1" : "0", ini);
+    WritePrivateProfileStringA("Netplay", "AutoDelay", netAuto ? "1" : "0", ini);
+    WritePrivateProfileStringA("Netplay", "AutoDelayAdapt", netAdapt ? "1" : "0", ini);
     { static const char hx[] = "0123456789abcdef"; const unsigned char *sec = 0; char h[36];
       if (netMode == 1 && hostSecretOk) sec = hostSecret; else if (netMode == 2 && !blank(joinCode) && code_read(joinCode, ip, &port)) sec = codeSecret;
       for (int i = 0; i < 16; i++) { unsigned char c = sec ? sec[i] : 0; h[2 * i] = hx[c >> 4]; h[2 * i + 1] = hx[c & 15]; } h[32] = 0;
@@ -150,7 +153,7 @@ static int host_code(char *out, int *isPublic) {
 }
 static void preset(int p) {
     int pad = first_pad(p);
-    if (pad < 0) { MessageBoxA(hwnd, p ? "The Player 2 preset uses the second connected controller, but there isn't one.\n\nPlug in a second controller, or bind Player 2 by hand." : "No controller found. Plug one in and try again.", "spicekof2x", 0x30); return; }
+    if (pad < 0) { msgbox(p ? "The Player 2 preset uses the second connected controller, but there isn't one.\n\nPlug in a second controller, or bind Player 2 by hand." : "No controller found. Plug one in and try again.", "spicekof2x", 0x30); return; }
     Bind *m = map[p]; static const int pv[4] = {0, 2, 3, 1};
     for (int i = 0; i < 4; i++) { m[i].pad = pad; m[i].kind = 'P'; m[i].idx = pv[i]; m[i].dir = 0; }
     static const int btn[6] = {0, 1, 3, 2, 9, 8};
@@ -191,15 +194,15 @@ static void launch_game(void) {
     unsigned char ip[4]; unsigned port; char cmd[700];
     if (gameRunning) return;
     check_files();
-    if (missing[0]) { wsprintfA(cmd, "%s is missing.\n\nPut this launcher in the KOF XIII Climax folder, next to game.exe.", missing); MessageBoxA(hwnd, cmd, "spicekof2x", 0x10); return; }
-    if (netMode == 2 && blank(joinCode)) { MessageBoxA(hwnd, "Paste the host's join code on the Online page first.", "spicekof2x", 0x30); return; }
-    if (netMode == 2 && !code_read(joinCode, ip, &port)) { MessageBoxA(hwnd, codeWhy ? "That join code is from another version of the mod. Both players need the same version; ask the host for a new code." : "That join code isn't valid. Check it with the host.", "spicekof2x", 0x30); return; }
+    if (missing[0]) { sfmt(cmd, sizeof cmd, TR("%s is missing.\n\nPut this launcher in the KOF XIII Climax folder, next to game.exe."), missing); msgbox(cmd, "spicekof2x", 0x10); return; }
+    if (netMode == 2 && blank(joinCode)) { msgbox("Paste the host's join code on the Online page first.", "spicekof2x", 0x30); return; }
+    if (netMode == 2 && !code_read(joinCode, ip, &port)) { msgbox(codeWhy ? "That join code is from another version of the mod. Both players need the same version; ask the host for a new code." : "That join code isn't valid. Check it with the host.", "spicekof2x", 0x30); return; }
     save(); save_net(); WritePrivateProfileStringA("Status", "Cancel", "0", ini); WritePrivateProfileStringA("Status", "Net", "starting", ini); WritePrivateProfileStringA(0, 0, 0, ini); netStatus[0] = 0;
     if (pSetCurrentDirectoryA) pSetCurrentDirectoryA(gdir);
     wsprintfA(cmd, "\"%stypex_loader.exe\" game.exe", gdir);
     SI_ si = {0}; si.cb = sizeof si; PI_ pi = {0};
     if (CreateProcessA(0, cmd, 0, 0, 0, 0, 0, gdir, &si, &pi)) { CloseHandle(pi.hp); CloseHandle(pi.ht); set_status("Starting the game..."); }
-    else MessageBoxA(hwnd, "Couldn't start typex_loader.exe.", "spicekof2x", 0x10);
+    else msgbox("Couldn't start typex_loader.exe.", "spicekof2x", 0x10);
 }
 static void clip_copy(const char *s) {
     if (!pOpenClipboard || !pGlobalAlloc || !pGlobalLock || !pSetClipboardData || !pOpenClipboard(hwnd)) return;
@@ -217,7 +220,7 @@ static void clip_paste(char *buf, int cap, int append) {
 /* ---------------- immediate-mode widgets ---------------- */
 static int mx = -1, my = -1, clicked, cx, cy, blocked, mdown, dragId;
 static int page, ctlPlayer, scrollY, wheel;
-enum { POP_NONE, POP_MODE, POP_SIZE, POP_MON, POP_SCALE, POP_START, POP_SHARP, POP_DELAY, POP_HUD };
+enum { POP_NONE, POP_MODE, POP_SIZE, POP_MON, POP_SCALE, POP_START, POP_SHARP, POP_DELAY, POP_HUD, POP_LANG };
 static int popup, popX, popY, popW, popSel;
 static int focusId, focusHit, editDirty; static char *focusBuf; static int focusCap;
 static int hover(int x, int y, int w, int h) { return !blocked && mx >= x && mx < x + w && my >= y && my < y + h; }
@@ -227,9 +230,11 @@ static int button(int x, int y, int w, int h, const char *label, int accent, int
     if (dis) { rrect(x, y, w, h, SC(4), T.ctl, T.ctlB); tc = T.text3; }
     else if (accent) { rrect(x, y, w, h, SC(4), dn ? mixc(T.accent, T.bg, 25) : hv ? T.accentH : T.accent, NOC); tc = T.onAccent; }
     else { rrect(x, y, w, h, SC(4), dn ? T.card : hv ? T.ctlH : T.ctl, T.ctlB); tc = T.text; }
-    HFONT f = accent ? fBold : fBody; int tw = textw(label, f), iw = ic ? SC(24) : 0, sx = x + (w - tw - iw) / 2;
+    HFONT f = accent ? fBold : fBody; int tw = textw(label, f), iw = ic ? SC(24) : 0, sx;
+    if (tw + iw > w - SC(8)) { f = fCap; tw = textw(label, f); }   /* a longer word in another language: smaller type before it is cut */
+    sx = x + (w - tw - iw) / 2; if (sx < x + SC(4)) sx = x + SC(4);
     if (ic) icon(sx, y, SC(16), h, ic, tc, fIcon);
-    textv(sx + iw, y, h, label, tc, f);
+    if (tw + iw > w - SC(8)) textclip(sx + iw, y + (h - texth(f)) / 2, w - SC(8) - iw, label, tc, f); else textv(sx + iw, y, h, label, tc, f);
     return !dis && click_in(x, y, w, h);
 }
 /* toggle switch, right-aligned at rx, with On/Off text to its left */
@@ -285,12 +290,15 @@ static void row(int x, int y, int w, WORD ic, const char *title, const char *des
     rrect(x, y, w, ROWH, SC(5), T.card, T.cardB);
     icon(x + SC(10), y, SC(36), ROWH, ic, T.text, fIcon);
     int tx = x + SC(56), tw = w - SC(56) - reserve - SC(32);
-    if (desc) { textclip(tx, y + SC(13), tw, title, T.text, fBody); textclip(tx, y + SC(34), tw, desc, T.text2, fCap); }
+    if (desc) { int two = textw(desc, fCap) > tw;   /* a description that does not fit on one line gets two */
+        textclip(tx, y + (two ? SC(7) : SC(13)), tw, title, T.text, fBody);
+        if (two) textwrap(tx, y + SC(28), tw, 2, desc, T.text2, fCap); else textclip(tx, y + SC(34), tw, desc, T.text2, fCap); }
     else textclip(tx, y + (ROWH - texth(fBody)) / 2, tw, title, T.text, fBody);
 }
+static int pageW;
 static int header(int x, int y, const char *title, const char *sub) {
     text(x, y, title, T.text, fTitle); y += SC(44);
-    if (sub) { text(x, y, sub, T.text2, fBody); y += SC(26); }
+    if (sub) { int ln = textwrap(x, y, pageW > 0 ? pageW : SC(900), 2, sub, T.text2, fBody); y += SC(26) + (ln - 1) * texth(fBody); }
     return y + SC(12);
 }
 static void section(int x, int *y, const char *s) { *y += SC(14); text(x, *y, s, T.text, fBold); *y += SC(28); }

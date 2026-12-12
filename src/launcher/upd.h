@@ -9,7 +9,7 @@
  * Older or equal versions are never installed. An interrupted update is finished or undone at the next start (upd_recover).
  * The decisions live in upd_core.h (unit tested); this file is the Windows I/O around them. */
 #ifndef SPK_VER
-#define SPK_VER "1.0.4"
+#define SPK_VER "1.0.5"
 #endif
 #define UPD_HOST "github.com"
 #define UPD_PATH "/PERFECTCOMBO/spicekof2x/releases/latest/download/"
@@ -211,14 +211,14 @@ static void upd_spawn(DWORD (WINAPI *fn)(void *), void *arg) {
 }
 static void upd_check(void) { if (updState == UPD_CHECKING || updState == UPD_LOADING || updState == UPD_DONE) return; updState = UPD_CHECKING; upd_spawn(upd_check_thread, 0); }
 static void upd_install(void) {
-    char m[1024]; int repair = updState == UPD_REPAIR;
+    char m[2400]; int repair = updState == UPD_REPAIR;
     if (updState != UPD_AVAIL && !repair) return;
-    if (gameRunning) { MessageBoxA(hwnd, "Close the game first, then press Update again.", "Update", 0x30); return; }
-    if (repair) wsprintfA(m, "The d3d9.dll in this folder is not the one that belongs to version %s.\n\nDownload the right one from the project's GitHub page and replace it? The current file is kept as d3d9_backup_before_update.dll.", updM.version);
-    else wsprintfA(m, "Install version %s?\n\n%s%s%sThis release is signed by the mod's developer. It downloads the new d3d9.dll and launcher from the project's GitHub page and replaces the ones in this folder. "
-                 "The current files are kept as d3d9_backup_before_update.dll and \"KOF XIII Launcher_old.exe\".",
-              updM.version, updM.notes, updM.notes[0] ? "\n\n" : "", updM.netplay ? "For online play the other player needs this update too.\n\n" : "");
-    if (MessageBoxA(hwnd, m, "Update", 0x24) != 6) return;
+    if (gameRunning) { msgbox("Close the game first, then press Update again.", "Update", 0x30); return; }
+    if (repair) sfmt(m, sizeof m, TR("The d3d9.dll in this folder is not the one that belongs to version %s.\n\nDownload the right one from the project's GitHub page and replace it? The current file is kept as d3d9_backup_before_update.dll."), updM.version);
+    else { char hd[160]; sfmt(hd, sizeof hd, TR("Install version %s?"), updM.version);
+        sfmt(m, sizeof m, "%s\n\n%s%s%s%s%s", hd, updM.notes, updM.notes[0] ? "\n\n" : "", updM.netplay ? TR("For online play the other player needs this update too.") : "", updM.netplay ? "\n\n" : "",
+             TR("This release is signed by the mod's developer. It downloads the new d3d9.dll and launcher from the project's GitHub page and replaces the ones in this folder. The current files are kept as d3d9_backup_before_update.dll and \"KOF XIII Launcher_old.exe\".")); }
+    if (msgbox(m, "Update", 0x24) != 6) return;
     updState = UPD_LOADING; upd_spawn(upd_install_thread, (void *)(unsigned)repair);
 }
 static void upd_restart(void) {
@@ -240,17 +240,20 @@ static void upd_startup(void) {   /* called once the window exists */
     else if (updRecovered == 2) set_status("An interrupted update was finished.");
     else if (updRecovered == 3) set_status("An update is waiting: close the game, then start the launcher again.");
     updAuto = GetPrivateProfileIntA("Update", "Check", 1, ini) != 0; if (updAuto) upd_check();
+#ifdef SPK_TEST
+    if (GetPrivateProfileIntA("Update", "TestShowAvail", 0, ini)) { updState = UPD_AVAIL; scpy(updM.version, "9.9.9", sizeof updM.version); }   /* test build: show the "update available" note without a release */
+#endif
 }
 static int upd_rows(int x, int y, int w) {
-    int rx = x + w - SC(16); char t[240]; const char *d; int s = updState;
-    if (s == UPD_AVAIL) { wsprintfA(t, "Version %s is available (signed release). You have %s.", updM.version, SPK_VER); d = t; }
+    int rx = x + w - SC(16); char t[600]; const char *d; int s = updState;
+    if (s == UPD_AVAIL) { sfmt(t, sizeof t, TR("Version %s is available (signed release). You have %s."), updM.version, SPK_VER); d = t; }
     else if (s == UPD_REPAIR) d = "The d3d9.dll in this folder does not belong to this version. Repair downloads the right one.";
     else if (s == UPD_CHECKING) d = "Checking...";
     else if (s == UPD_LOADING) d = "Downloading, verifying and installing...";
-    else if (s == UPD_DONE) { wsprintfA(t, "Version %s is installed. Restart the launcher to use it.", updM.version); d = t; }
+    else if (s == UPD_DONE) { sfmt(t, sizeof t, TR("Version %s is installed. Restart the launcher to use it."), updM.version); d = t; }
     else if (s == UPD_ERR) d = updErr;
-    else if (s == UPD_NONE) d = "You have the newest version (" SPK_VER ").";
-    else d = "Version " SPK_VER ". Looks at the project's GitHub page for a newer signed release.";
+    else if (s == UPD_NONE) { sfmt(t, sizeof t, TR("You have the newest version (%s)."), SPK_VER); d = t; }
+    else { sfmt(t, sizeof t, TR("Version %s. Looks at the project's GitHub page for a newer signed release."), SPK_VER); d = t; }
     row(x, y, w, I_GLOBE, "Updates", d, SC(150));
     if (s == UPD_AVAIL || s == UPD_REPAIR) { if (button(rx - SC(140), y + (ROWH - SC(34)) / 2, SC(140), SC(34), s == UPD_REPAIR ? "Repair" : "Update", 1, 0, 0)) upd_install(); }
     else if (s == UPD_DONE) { if (button(rx - SC(140), y + (ROWH - SC(34)) / 2, SC(140), SC(34), "Restart", 1, 0, 0)) upd_restart(); }
