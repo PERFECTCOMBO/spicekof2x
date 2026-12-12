@@ -1,6 +1,6 @@
 # Building, testing and releasing
 
-Toolchain: clang (target `i686-pc-windows-msvc`), `lld-link`, `llvm-dlltool`, `llvm-rc`, `llvm-ar`; for the tests gcc and the OpenSSL development files; for signing `openssl` and `python3`. Everything below runs on Linux. The scripts assume the layout of this repository; the GGPO sources are not included (get them from https://github.com/pond3r/ggpo and replace the four files in `src/ggpo-patch`: `network/udp.cpp`, `network/udp_proto.cpp`, `backends/p2p.cpp`, `sync.cpp`).
+Toolchain: clang (target `i686-pc-windows-msvc`), `lld-link`, `llvm-dlltool`, `llvm-rc`, `llvm-ar`; for the tests gcc and the OpenSSL development files; for signing `openssl` and `python3`. Everything below runs on Linux. The scripts assume the layout of this repository; the GGPO sources are not included (get them from https://github.com/pond3r/ggpo and replace the five files in `src/ggpo-patch`: `network/udp.cpp`, `network/udp_proto.cpp`, `backends/p2p.cpp`, `sync.cpp`, `log.cpp`).
 
 ## Build
 
@@ -12,7 +12,8 @@ clang++ $F [-DSPK_TEST] -c src/lib/ggpo/network/udp.cpp       -o obj_udp.o
 clang++ $F [-DSPK_TEST] -c src/lib/ggpo/network/udp_proto.cpp -o obj_udp_proto.o
 clang++ $F              -c src/lib/ggpo/backends/p2p.cpp      -o obj_p2p.o
 clang++ $F              -c src/lib/ggpo/sync.cpp              -o obj_sync.o
-llvm-ar r ggpo.lib obj_udp.o obj_udp_proto.o obj_p2p.o obj_sync.o            # or ggpo_test.lib
+clang++ $F              -c src/lib/ggpo/log.cpp               -o obj_log.o
+llvm-ar r ggpo.lib obj_udp.o obj_udp_proto.o obj_p2p.o obj_sync.o obj_log.o   # or ggpo_test.lib
 
 # shim (d3d9.dll)
 src/shim/build2.sh release d3d9_v1.0.3          # network test switches compiled out, links ggpo.lib
@@ -85,3 +86,13 @@ gcc tests/check_release.c -o /tmp/check_release -lcrypto && /tmp/check_release o
 ```
 
 Use `netplay=1` whenever the new version cannot connect to the previous one. After publishing, GitHub can take a couple of minutes before "latest" points at the new release.
+
+## Why the files look the way they do (v1.0.4)
+
+Virus scanners flagged v1.0.3 (18 of 66 on VirusTotal, all generic labels). Three build details were changed and the count fell to 6:
+
+- Windows functions are ordinary import-table entries (`SIMP()` in the launcher, `SECB_IMP()` for bcrypt) instead of run-time lookups by name. A hand-written load configuration with `DependentLoadFlags = 0x800` keeps those DLLs coming from the Windows system folder only.
+- `src/shim/pe_fill.py` runs after the link and writes the zero-filled part of `.data` into the file, so no section is tiny on disk and large in memory (the layout of a packed program).
+- Both files carry version details (`app.rc`, `d3d9.rc`) and the launcher a standard manifest.
+
+`release/check_package.sh` refuses a package without these.

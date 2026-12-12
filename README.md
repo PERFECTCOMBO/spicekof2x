@@ -8,7 +8,7 @@ A mod for **The King of Fighters XIII Climax (Taito Type X2 arcade version)**: a
 
 ## Download
 
-Get `spicekof2x_v1.0.3.zip` from the Releases page. It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
+Get `spicekof2x_v1.0.4.zip` from the Releases page. It holds `d3d9.dll`, `KOF XIII Launcher.exe` and a README.
 
 ## Install
 
@@ -34,7 +34,7 @@ The launcher checks this repository's newest release when it starts (About page;
 
 From v1.0.3 on, a release is only accepted when its manifest (`update2.txt`) carries a valid signature (`update2.sig`) made with the developer's private key; the matching public key is built into the launcher. Each downloaded file must then match the size and SHA-256 in that signed manifest. Unsigned, changed or older releases are refused, the files being replaced are kept as backups, and an update that gets interrupted is finished or undone at the next start. The About page also has a button that opens the release page, to update by hand.
 
-**Coming from v1.0.2 or older:** those launchers cannot check signatures. Either press Update once in v1.0.2 (it installs v1.0.3 the old way, protected only by HTTPS and a hash from this page), or - the safer route - download `spicekof2x_v1.0.3.zip` from the Releases page yourself and copy the two files over the old ones. From then on every update is signature-checked.
+**Coming from v1.0.2 or older:** those launchers cannot check signatures. Either press Update once in v1.0.2 (it installs v1.0.3 the old way, protected only by HTTPS and a hash from this page), or - the safer route - download `spicekof2x_v1.0.4.zip` from the Releases page yourself and copy the two files over the old ones. From then on every update is signature-checked.
 
 ## Playing online
 
@@ -44,6 +44,8 @@ From v1.0.3 on, a release is only accepted when its manifest (`update2.txt`) car
 The join code holds the host's address and a 128-bit random secret. The secret is never sent over the network: both games derive encryption keys from it, so only someone with the code can join, and nobody on the network path can read or change the traffic. The code also contains your IP address, so give it only to the person you want to play. Both players need the same version; an older or newer one is refused with a message.
 
 ## Known limits
+
+- The files are not signed with a paid certificate. Windows SmartScreen or your browser may warn about them, and a few antivirus products flag them with generic, machine-learning labels (v1.0.4 was rebuilt to look like an ordinary program, which removed most of those). The source in this repository is what the files are built from; `BUILD.md` has the steps.
 
 - Internet play between two PCs on separate connections is untested. Netplay has been tested with two copies of the game on one PC and between two PCs on one home network (delay mode, one full match).
 - Rollback is experimental: in testing, about one round in fifteen ended with the two games out of sync. The status line shows `Desync` when that is detected; use delay mode (rollback off) if it happens to you.
